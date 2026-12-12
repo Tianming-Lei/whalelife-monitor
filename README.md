@@ -1,8 +1,9 @@
-﻿# WhaleLife 状态监控（whalelife-monitor）
+# WhaleLife 状态监控（whalelife-monitor）
 
 启动 / 停止 / 自动守护 / 一键状态：WhaleLife 本体 + 语音服务(5050)的保活与自检。
 不依赖插件版本，WhaleLife 升级也不影响（这些是运行脚本，不是插件代码）。
 
+> 上游与依赖 ｜ 上游 WhaleLife 主库：https://github.com/iinukami/whalelife （本模块是宿主运行层，不改插件代码）
 ## 文件
 
 | 文件 | 作用 |
