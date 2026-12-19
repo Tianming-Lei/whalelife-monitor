@@ -5,8 +5,9 @@
     {
       "source": "install-watch-task.ps1",
       "path": "install-watch-task.ps1",
-      "sha256": "5e0ca474f0e2b751521b2b2b65f15feb3deaee0219988bd8c95d11f99e961476",
+      "sha256": "0400152626117c68da3373dd257d7e64f2745534d7819ad26925b7143a6bc5a9",
       "accept": [
+        "0400152626117c68da3373dd257d7e64f2745534d7819ad26925b7143a6bc5a9",
         "5e0ca474f0e2b751521b2b2b65f15feb3deaee0219988bd8c95d11f99e961476",
         "8ec941ddfbde60d50baee27e11ec7478a58949b77e624aff796165a20d306e31"
       ],
@@ -98,8 +99,9 @@
     {
       "source": "whale-watch-once.vbs",
       "path": "whale-watch-once.vbs",
-      "sha256": "2512404f0e8b895b335a59b788677564ffdc776873c5ec9b21fd4f072621881e",
+      "sha256": "e45298be2b8502ccf1268b9a31f719bea2934a581a8d71366dc5e20e1d05c06f",
       "accept": [
+        "e45298be2b8502ccf1268b9a31f719bea2934a581a8d71366dc5e20e1d05c06f",
         "2512404f0e8b895b335a59b788677564ffdc776873c5ec9b21fd4f072621881e",
         "a3fc8cb91e38d541a9e6e6589a50f376cb3d1bff789cfd2b024064debf0d71fe"
       ],
@@ -108,10 +110,11 @@
     {
       "source": "whale-watch.ps1",
       "path": "whale-watch.ps1",
-      "sha256": "100b9a13f5bbf6996423edb83e873b00eb75a761015fe6165ebf2193c6ede576",
+      "sha256": "a2abf3f4d0ab7a542f247a73f65adf25b8b2a321637a2c537a7a776bacb38970",
       "accept": [
-        "07b3c5d25ffd45c4c9281906e876d7dc3d7f36e4d85e165ba0533dc7ed5a610c",
+        "a2abf3f4d0ab7a542f247a73f65adf25b8b2a321637a2c537a7a776bacb38970",
         "100b9a13f5bbf6996423edb83e873b00eb75a761015fe6165ebf2193c6ede576",
+        "07b3c5d25ffd45c4c9281906e876d7dc3d7f36e4d85e165ba0533dc7ed5a610c",
         "6fa34713d8f1a4028e157c446711a33ec4fd89b4b93ea87fbbbbdee79b879648",
         "d194c438b714d0e9e1fb7c2db2f5dd904f5b806aff8d7d73d51cf34079d76154",
         "d218381afe3b93328b18f01d02e91b46e702a591dbe84a4b415070aea75ed363"

@@ -25,7 +25,8 @@ try {
   $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
   $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 
-  Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+  $login = New-ScheduledTaskTrigger -AtLogOn -User $user
+  Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($trigger, $login) -Settings $settings -Principal $principal -Force | Out-Null
 
   $task = Get-ScheduledTask -TaskName $TaskName
   $rep = $task.Triggers[0].Repetition

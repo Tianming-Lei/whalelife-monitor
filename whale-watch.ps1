@@ -4,7 +4,7 @@
 # (D:\openai-edge-tts, started by start.bat): same marker, same schedule, one shared wake-up.
 #
 # Two ways to run it:
-#   -Once      single check, used by the scheduled task "WhaleLifeWatch" (every 1 minute, no resident memory)
+#   -Once      single check, used by the scheduled task "WhaleLifeWatch" (every 5 minutes, no resident memory)
 #   (default)  resident loop, ~150 MB RAM, checks every IntervalSeconds
 #
 # It only restarts services when the marker file logs\whale-watch.enabled exists.
@@ -16,6 +16,7 @@
 # Chinese text requires this file to stay UTF-8 **with BOM** (Windows PowerShell 5.1).
 param(
   [switch]$Once,
+  [switch]$LoginFallback,
   [int]$Port = 9270,
   [int]$TtsPort = 5050,
   [string]$TtsRoot = 'D:\openai-edge-tts',
@@ -342,8 +343,28 @@ function Invoke-TtsCycle {
 }
 
 if ($Once) {
-  $null = Invoke-Cycle
-  $null = Invoke-TtsCycle
+  if ($LoginFallback) {
+    $task = Get-ScheduledTask -TaskName WhaleLifeWatch -TaskPath '\' -ErrorAction Stop
+    if (!$task -or !$task.Settings.Enabled -or ($task.Triggers | Where-Object { $_.Enabled -and $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' })) { exit 0 }
+    $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+    Write-Log ("startup folder invoked boot=" + $boot.ToString('s'))
+    if (!(Test-Path -LiteralPath $marker)) { Write-Log 'startup: intentional stop'; exit 0 }
+  }
+  $mutex = New-Object Threading.Mutex($false, "Local\WhaleLifeWatch-$Port")
+  $held = $false
+  try {
+    try { $held = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
+    if (!$held) { Write-Log 'watchdog check already running'; exit 0 }
+    $consoleResult = Invoke-Cycle
+    $ttsResult = Invoke-TtsCycle
+    if ($LoginFallback -or $consoleResult -ne 'healthy' -or $ttsResult -ne 'healthy') {
+      Write-Log ("check console=$consoleResult tts=$ttsResult login=$LoginFallback")
+    }
+    if ($consoleResult -in 'failed','throttled' -or $ttsResult -in 'failed','throttled') { exit 1 }
+  } finally {
+    if ($held) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
+  }
   exit 0
 }
 
