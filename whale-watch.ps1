@@ -98,33 +98,41 @@ function Test-TtsAlive {
   }
 }
 
-function Get-WhaleProcessIds {
-  $ids = New-Object System.Collections.Generic.List[int]
-  $listeners = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
-  foreach ($conn in $listeners) {
-    $cur = [int]$conn.OwningProcess
-    if (-not $ids.Contains($cur)) { $ids.Add($cur) }
-    for ($i = 0; $i -lt 6; $i++) {
-      $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$cur" -ErrorAction SilentlyContinue
-      if (-not $proc) { break }
-      $ppid = [int]$proc.ParentProcessId
-      if ($ppid -le 0) { break }
-      $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$ppid" -ErrorAction SilentlyContinue
-      if (-not $parent) { break }
-      if ($parent.Name -notmatch '^(node|cmd|conhost|wscript)\.exe$') { break }
-      if (-not $ids.Contains($ppid)) { $ids.Add($ppid) }
-      $cur = $ppid
-    }
+function Test-WhaleListener($proc) {
+  if (!$proc -or $proc.Name -ne 'node.exe') { return $false }
+  if ($proc.CommandLine) {
+    return ($proc.CommandLine -match '(?:^|[\s"\\/])core[\\/](?:index|host-child)\.ts(?:[\s"]|$)' -and
+      ($proc.CommandLine -match 'D:[\\/]whalelife[\\/]' -or $proc.CommandLine -match '\s"?core[\\/]index\.ts"?$'))
   }
+  # Windows may withhold the command line of a scheduled process.
+  # Match the supervisor and this installation's startup log, never just the port.
+  if (!$proc.CreationDate -or !$proc.ParentProcessId) { return $false }
+  $owner = Get-CimInstance Win32_Process -Filter ("ProcessId=" + $proc.ParentProcessId) -ErrorAction SilentlyContinue
+  if (!$owner -or $owner.Name -ne 'node.exe' -or !$owner.CreationDate) { return $false }
+  $age = ($proc.CreationDate - $owner.CreationDate).TotalSeconds
+  if ($age -lt 0 -or $age -gt 60) { return $false }
+  $logFile = Join-Path $PSScriptRoot ('logs\whalelife-' + $proc.CreationDate.ToString('yyyy-MM-dd') + '.log')
+  if (!(Test-Path -LiteralPath $logFile)) { return $false }
+  $line = Select-String -LiteralPath $logFile -Encoding UTF8 -Pattern '^\S+ \[INFO\] WhaleLife \u542f\u52a8\s*$' | Select-Object -Last 1
+  if (!$line) { return $false }
+  $delay = ([DateTimeOffset]::Parse($line.Line.Split(' ')[0]).UtcDateTime - $proc.CreationDate.ToUniversalTime()).TotalSeconds
+  return ($delay -ge -1 -and $delay -lt 60)
+}
+
+function Get-WhaleProcessIds {
+  $ids = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
   return $ids
 }
 
 function Stop-Whale {
-  $ids = Get-WhaleProcessIds
+  $ids = @(Get-WhaleProcessIds)
   if ($ids.Count -eq 0) { Write-Log 'nothing to stop (no listener)'; return }
   foreach ($id in $ids) {
-    Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
-    Write-Log ("stopped pid " + $id)
+    $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue
+    if (!(Test-WhaleListener $proc)) { continue }
+    $termination = Invoke-CimMethod -InputObject $proc -MethodName Terminate -ErrorAction SilentlyContinue
+    if ($termination -and $termination.ReturnValue -eq 0) { Write-Log ("stopped pid " + $id) }
+    else { Write-Log ("could not stop pid " + $id) }
   }
   Start-Sleep -Milliseconds 800
 }
@@ -242,6 +250,7 @@ function Invoke-Cycle {
   Write-Log 'WhaleLife unhealthy -> restarting'
   Stop-Whale
   Start-Sleep -Seconds 1
+  if (!(Test-Path -LiteralPath $marker) -or @(Get-WhaleProcessIds).Count) { return 'skipped' }
   Start-Whale
   $ok = Wait-ConsoleAlive $StartTimeoutSeconds
   $recent += (Get-Date).ToString('o')
@@ -313,6 +322,7 @@ function Invoke-TtsCycle {
   }
 
   Write-Log 'tts unhealthy -> restarting (openai-edge-tts on ' + $TtsPort + ')'
+  if (!(Test-Path -LiteralPath $marker) -or (Get-NetTCPConnection -LocalPort $TtsPort -State Listen -ErrorAction SilentlyContinue)) { return 'skipped' }
   $launched = Start-Tts
   $recent = @()
   if ($launched) {

@@ -1,31 +1,36 @@
-﻿# WhaleLife 状态监控（whalelife-monitor）
+# WhaleLife 启停与状态监控
 
-启动 / 停止 / 自动守护 / 一键状态：WhaleLife 本体 + 语音服务(5050)的保活与自检。
-不依赖插件版本，WhaleLife 升级也不影响（这些是运行脚本，不是插件代码）。
+使用 status.bat 查看状态。启动.bat 默认直连，启动-走代理.bat 供本地代理可用时使用。watchdog-on.bat 和 watchdog-off.bat 用于管理计划任务，安装脚本不自动启用任务。停止WhaleLife.bat 负责有意停止。守护脚本核对进程身份和启动标记，避免误停其他程序。脚本包含 D:\whalelife、Node 路径及语音服务路径假设，启用前核实。只要一套 WhaleLifeWatch 计划任务。zip 分支另含八模块合集 dist-whalelife-suite.zip。
 
-## 文件
+## 安装与恢复
 
-| 文件 | 作用 |
+2026.12.20 社区修改版，源自 [WhaleLife](https://github.com/iinukami/whalelife)。请保留许可与来源说明。对照版本为 core 0.1.16、gallery 0.1.4、vision 0.5.0、QQ 0.26.0、群聊 0.6.10、Studio 0.2.26。其他版本先手工合并。旧版本可在 before-20261220 标签查看。
+
+下载本仓库 main 或 zip 分支内的模块压缩包，完整解压。在目录中打开 Windows PowerShell。先预检，再停止受影响的程序并应用。默认目录为 D:\whalelife 和 D:\ComfyUI。可用 -Root 和 -ComfyRoot 指定目标，启动器内置路径需另行核对。
+
+```powershell
+.\apply.ps1 -DryRun
+.\apply.ps1
+.\verify.ps1
+```
+
+manifest.json 列出源文件、安装位置和已知版本哈希。发现未知版本会停止，不要绕过检查。脚本会备份改动文件到鲸鱼根目录下的 backups 并输出路径。需要回滚时先停止相关程序，再运行 .\apply.ps1 -Restore '对应备份目录'。多模块按安装逆序恢复。校验只能检查一致性，不能证明文件来源。安装后重新启动对应进程。
+
+## 对应文件
+
+| 仓库文件 | 安装位置 |
 |---|---|
-| `启动.bat` / `start-hidden.vbs` | 无窗口启动；默认**直连**（清空代理变量，防加速器退出后云端全挂） |
-| `启动-走代理.bat` | 可选入口：探测 127.0.0.1:36600 在监听才设 `WHALE_USE_PROXY=1` 走代理 |
-| `停止WhaleLife.bat` / `stop-whalelife.ps1` | WMI Terminate 停止（node/breeze 杀不掉时的可靠路径），连带停语音服务 5050 |
-| `whale-watch.ps1` / `whale-watch-once.vbs` | 守护循环：探活 → 5 秒复探 → 节流(每小时 6 次) → 拉起；顺带管语音服务 5050 |
-| `install-watch-task.ps1` / `watch-task-elevate.ps1` / `watchdog-on.bat` | 注册每 5 分钟计划任务（需 UAC 提权） |
-| `uninstall-watch-task.ps1` / `watchdog-off.bat` | 卸载守护任务 |
-| `status.bat` / `status.ps1` | WhaleLife / 守护任务 / ComfyUI / 语音 / 显存 一屏 |
-| `apply.ps1` / `verify.ps1` | 补丁重打 + 38 项在位检查（检查清单跨模块，Torch 检查已放宽为 2.7+cu12x） |
-
-## 怎么装
-
-脚本默认路径是 `D:\whalelife`，直接复制到该目录即可；注册守护任务需要管理员（右键以管理员运行 `watchdog-on.bat`）。
-
-## 踩坑约定（Windows）
-
-- 带中文的 `.ps1` 必须 UTF-8 **带 BOM**（PS 5.1 按 GBK 读会吞引号、语法报错）
-- `.bat` / `.vbs` 只允许 ASCII + CRLF；火绒会删含 MSXML 的 VBS
-- 停进程统一 WMI Terminate（`breeze-server.exe` / node 的 `Stop-Process` 常报 Access denied）
-
-## License
-
-MIT
+| install-watch-task.ps1 | install-watch-task.ps1 |
+| start-hidden.vbs | start-hidden.vbs |
+| status.bat | status.bat |
+| status.ps1 | status.ps1 |
+| stop-whalelife.ps1 | stop-whalelife.ps1 |
+| uninstall-watch-task.ps1 | uninstall-watch-task.ps1 |
+| watch-task-elevate.ps1 | watch-task-elevate.ps1 |
+| watchdog-off.bat | watchdog-off.bat |
+| watchdog-on.bat | watchdog-on.bat |
+| whale-watch-once.vbs | whale-watch-once.vbs |
+| whale-watch.ps1 | whale-watch.ps1 |
+| 停止WhaleLife.bat | 停止WhaleLife.bat |
+| 启动-走代理.bat | 启动-走代理.bat |
+| 启动.bat | 启动.bat |

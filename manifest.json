@@ -1,0 +1,152 @@
+{
+  "module": "whalelife-monitor",
+  "version": "2026.12.20",
+  "files": [
+    {
+      "source": "install-watch-task.ps1",
+      "path": "install-watch-task.ps1",
+      "sha256": "5e0ca474f0e2b751521b2b2b65f15feb3deaee0219988bd8c95d11f99e961476",
+      "accept": [
+        "5e0ca474f0e2b751521b2b2b65f15feb3deaee0219988bd8c95d11f99e961476",
+        "8ec941ddfbde60d50baee27e11ec7478a58949b77e624aff796165a20d306e31"
+      ],
+      "create": true
+    },
+    {
+      "source": "start-hidden.vbs",
+      "path": "start-hidden.vbs",
+      "sha256": "79381f170fdd8a6c0445e3fc8c66f9022d8527fbeaf91453b0156febbad1b885",
+      "accept": [
+        "0117e49b83e08c8e7c183ea07ebc938035d236abb6d33d7452e234ab1b5810cc",
+        "79381f170fdd8a6c0445e3fc8c66f9022d8527fbeaf91453b0156febbad1b885"
+      ],
+      "create": true
+    },
+    {
+      "source": "status.bat",
+      "path": "status.bat",
+      "sha256": "7c7e1fc1f8c37af1c8b64ed16fde5eab18fea9b624a867cfd6ddec053299558d",
+      "accept": [
+        "76527d9a2da77aae29258681f51945043fa600a94883d8b3cba61b23ce8c7ee5",
+        "7c7e1fc1f8c37af1c8b64ed16fde5eab18fea9b624a867cfd6ddec053299558d"
+      ],
+      "create": true
+    },
+    {
+      "source": "status.ps1",
+      "path": "status.ps1",
+      "sha256": "07573c4b133e9e39a18d9429f2f0f33ec14d18da6e13b5d18b909a0cc698dc37",
+      "accept": [
+        "07573c4b133e9e39a18d9429f2f0f33ec14d18da6e13b5d18b909a0cc698dc37",
+        "c1041636c51e25a888df6b18765b58fba73aa5db54acd73a9796bb0979a963e8"
+      ],
+      "create": true
+    },
+    {
+      "source": "stop-whalelife.ps1",
+      "path": "stop-whalelife.ps1",
+      "sha256": "65a5fac0a01c3b8ee37873e9205a4db8a2d1007add53e29fa38fcaaa87cb2518",
+      "accept": [
+        "0b85e3e807d118070077a370b2cd1360c466f0999bd56f1fecd1059d89d2b0ca",
+        "65a5fac0a01c3b8ee37873e9205a4db8a2d1007add53e29fa38fcaaa87cb2518",
+        "7fc1d810541b1f06a2dcda0e2788bfeb9c4313cb522f9e6a2a8044585c36f1e4",
+        "acefecad4936b797f310f5350775ec85df746d4f88b32b6bf6be17ac4017e9bc",
+        "b1773257ae4c8b69e53c581075aa9873678c1508ff497db91c2badd7da802290"
+      ],
+      "create": true
+    },
+    {
+      "source": "uninstall-watch-task.ps1",
+      "path": "uninstall-watch-task.ps1",
+      "sha256": "5a768e5596a90289c68c7532cec85e85f4476e5993084ab1ca7158b7fca63dad",
+      "accept": [
+        "3f2143b14d6ae80504aab881f854f06c88234fc7b5394a125fc92c2b4ad3a0c7",
+        "5a768e5596a90289c68c7532cec85e85f4476e5993084ab1ca7158b7fca63dad"
+      ],
+      "create": true
+    },
+    {
+      "source": "watch-task-elevate.ps1",
+      "path": "watch-task-elevate.ps1",
+      "sha256": "f05d039dbdb0790aaa0938285a798aa0f011c87fb756a99c15551e3f39e7b4ff",
+      "accept": [
+        "afda6d7e629554a674d45be60a825b30b280a118d68a20ab0075ccd353b99ffc",
+        "f05d039dbdb0790aaa0938285a798aa0f011c87fb756a99c15551e3f39e7b4ff"
+      ],
+      "create": true
+    },
+    {
+      "source": "watchdog-off.bat",
+      "path": "watchdog-off.bat",
+      "sha256": "6c090b7becdaa884d77b6b2f943c3f648a7555db846be95b2edb555c0c60999a",
+      "accept": [
+        "6c090b7becdaa884d77b6b2f943c3f648a7555db846be95b2edb555c0c60999a",
+        "bd6fe8b6ed7757f60710d98b02c60ce1f79acd12de2b491423c38b123ab2b403"
+      ],
+      "create": true
+    },
+    {
+      "source": "watchdog-on.bat",
+      "path": "watchdog-on.bat",
+      "sha256": "f2f1d2a070527d3dcb5a493ab484a1bc2ae405f22cfe12877a23b83bdf585c51",
+      "accept": [
+        "926b20f097ccaf6427032509f3cddcc98961d7de9f415b003cae9360e7c963eb",
+        "f2f1d2a070527d3dcb5a493ab484a1bc2ae405f22cfe12877a23b83bdf585c51"
+      ],
+      "create": true
+    },
+    {
+      "source": "whale-watch-once.vbs",
+      "path": "whale-watch-once.vbs",
+      "sha256": "2512404f0e8b895b335a59b788677564ffdc776873c5ec9b21fd4f072621881e",
+      "accept": [
+        "2512404f0e8b895b335a59b788677564ffdc776873c5ec9b21fd4f072621881e",
+        "a3fc8cb91e38d541a9e6e6589a50f376cb3d1bff789cfd2b024064debf0d71fe"
+      ],
+      "create": true
+    },
+    {
+      "source": "whale-watch.ps1",
+      "path": "whale-watch.ps1",
+      "sha256": "100b9a13f5bbf6996423edb83e873b00eb75a761015fe6165ebf2193c6ede576",
+      "accept": [
+        "07b3c5d25ffd45c4c9281906e876d7dc3d7f36e4d85e165ba0533dc7ed5a610c",
+        "100b9a13f5bbf6996423edb83e873b00eb75a761015fe6165ebf2193c6ede576",
+        "6fa34713d8f1a4028e157c446711a33ec4fd89b4b93ea87fbbbbdee79b879648",
+        "d194c438b714d0e9e1fb7c2db2f5dd904f5b806aff8d7d73d51cf34079d76154",
+        "d218381afe3b93328b18f01d02e91b46e702a591dbe84a4b415070aea75ed363"
+      ],
+      "create": true
+    },
+    {
+      "source": "停止WhaleLife.bat",
+      "path": "停止WhaleLife.bat",
+      "sha256": "fbb5476362d0a1554af603970b05ac48baf26d6663b97f522d7cfbf054703328",
+      "accept": [
+        "4aeee100043ebf742aa75101c784c235bf459e0fb9a644cbf314f2a8166ab9dd",
+        "fbb5476362d0a1554af603970b05ac48baf26d6663b97f522d7cfbf054703328"
+      ],
+      "create": true
+    },
+    {
+      "source": "启动-走代理.bat",
+      "path": "启动-走代理.bat",
+      "sha256": "6ca4a56d8a22b47e5e96bacbcdb59e418355d9c90e2f070ba61b0cf6f4736eda",
+      "accept": [
+        "60b314b7bf67f5eda5ac43f1104049a142337b6f2426c4eb293d8321ff6aeae6",
+        "6ca4a56d8a22b47e5e96bacbcdb59e418355d9c90e2f070ba61b0cf6f4736eda"
+      ],
+      "create": true
+    },
+    {
+      "source": "启动.bat",
+      "path": "启动.bat",
+      "sha256": "f76d02903d04c0ca6d3b3d4e1b7ce86e435731ecead9629181eb192262c757aa",
+      "accept": [
+        "cc333cf1f7e415593a35cd840af800ae2d9765b94374fd41cae266efc01e331b",
+        "f76d02903d04c0ca6d3b3d4e1b7ce86e435731ecead9629181eb192262c757aa"
+      ],
+      "create": true
+    }
+  ]
+}
