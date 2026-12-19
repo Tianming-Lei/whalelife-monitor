@@ -2,6 +2,8 @@
 
 使用 status.bat 查看状态。启动.bat 默认直连，启动-走代理.bat 供本地代理可用时使用。watchdog-on.bat 和 watchdog-off.bat 用于管理计划任务，安装脚本不自动启用任务。停止WhaleLife.bat 负责有意停止。守护脚本核对进程身份和启动标记，避免误停其他程序。脚本包含 D:\whalelife、Node 路径及语音服务路径假设，启用前核实。只要一套 WhaleLifeWatch 计划任务。zip 分支另含八模块合集 dist-whalelife-suite.zip。
 
+登录启动和每五分钟巡检共用一个任务。更新脚本后运行 watchdog-on.bat 注册当前用户登录触发器。若已有默认巡检任务且没有修改任务的权限，可将 whale-watch-once.vbs 复制到当前用户的 shell:startup 文件夹，命名为 WhaleLifeWatch.vbs。此入口仅在默认任务启用且没有登录触发器时工作，移除该副本即可撤销。手动停止后不会自动启动。登录入口在 logs/whale-watch.log 记录开机时间和检查结果。
+
 ## 安装与恢复
 
 2026.12.20 社区修改版，源自 [WhaleLife](https://github.com/iinukami/whalelife)。请保留许可与来源说明。对照版本为 core 0.1.16、gallery 0.1.4、vision 0.5.0、QQ 0.26.0、群聊 0.6.10、Studio 0.2.26。其他版本先手工合并。旧版本可在 before-20261220 标签查看。
