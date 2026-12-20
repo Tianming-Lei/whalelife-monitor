@@ -1,5 +1,18 @@
 # WhaleLife 启停与状态监控
 
+## 2026.12.20.6 Ollama 保活
+
+在鲸鱼目录的 PowerShell 中运行下列命令。使用已有 WhaleLifeWatch 登录和每 5 分钟巡检，不另建任务。首次部署请先安装同版本的 whalelife-monitor 或合集，按说明开启共享守护并启动鲸鱼。安装包默认不替你启用 Ollama，不修改登录快捷方式。
+
+```powershell
+.\watch-ollama.ps1 -Action Enable
+.\watch-ollama.ps1
+```
+
+- 依次查找当前用户的 Programs\Ollama 安装目录和 PATH 中的 ollama.exe。新启动前校验 Ollama Inc. 签名，仅监听 127.0.0.1:11434，禁用云端，使用 4096 上下文。请预先安装 qwen3.5:4b。此脚本不下载、预加载模型或修改鲸鱼的模型设置。
+- 手动停止鲸鱼并撤销启动标记后不再拉起服务。端口冲突、服务未就绪或缺少模型时只记录状态，不结束已有进程。每小时最多尝试启动 6 次，见 logs/ollama-watch.log。已有托盘自启时建议只保留一个启动入口。
+- 暂停用 `.\watch-ollama.ps1 -Action Pause`，恢复用 Enable。卸载鲸鱼守护.bat 的 8 号项仅移除 Ollama 保活，6 号项卸载全部守护。均保留模型和当前运行的 Ollama。搭配 QQ 保活时请一并升级 qq-keepalive。
+
 ## 2026.12.20.5 合集更新
 
 八模块合集同步 Qwen 3.5 本地识图优化，推荐 4B。守护程序逻辑保持不变。
@@ -21,7 +34,7 @@ zip 分支中的 dist-whalelife-suite.zip 同步更新群聊卡片解析和视�
 - 核对 D:\whalelife、D:\nodejs\node-v24.24.0-win-x64 及语音路径。先按下文预检、安装并重启鲸鱼。需要自启时使用 watchdog-on.bat，登录和每五分钟巡检共用 WhaleLifeWatch。安装脚本本身不会注册任务。使用 watchdog-off.bat 注销任务。显卡和 Breeze 的登录脚本需单独配置，勿重复添加。
 - watch-host.ps1、watch-edge.ps1 分别处理主程序和 Edge TTS。全模块保活依赖 watch-modules.mjs 以及配套 core/runtime.ts 和 core/plugin-process.ts。遇到短暂的宿主卡顿会复核心跳。巡检只尝试恢复已启用、失败的外部插件，先等 3.5 秒再复查，逐项检查依赖与恢复结果。同一模块每 15 分钟最多尝试一次，每小时最多三次。失败记录见 logs/modules-watch.log（UTC）。不会重放中断的动作。
 - QQ 主连接由 qq-keepalive 包负责。安装该包后运行 QQ保活管理.bat 选择 2 开启共享保活。口令从本机配置读取，不需要写在脚本中。请勿再添加独立 QQ 任务。
-- 在鲸鱼目录运行 **卸载鲸鱼守护.bat**。1 至 5 依次对应主程序、Edge TTS、QQ、显卡、Breeze，7 单独移除智能保活，6 卸载全部守护。输入 YES 才会执行。注销共享任务时使用同一账户以管理员身份运行。保留主干防误判修复。若要还原安装前的所有文件，请先用 watchdog-off.bat 注销任务，移出自己添加的登录脚本，再从原安装包使用卸载补丁入口。
+- 在鲸鱼目录运行 **卸载鲸鱼守护.bat**。1 至 5 依次对应主程序、Edge TTS、QQ、显卡、Breeze，7 单独移除智能保活，8 单独移除 Ollama 保活，6 卸载全部守护。输入 YES 才会执行。注销共享任务时使用同一账户以管理员身份运行。保留主干防误判修复。若要还原安装前的所有文件，请先用 watchdog-off.bat 注销任务，移出自己添加的登录脚本，再从原安装包使用卸载补丁入口。
 - 核心文件只匹配清单列明的版本。上游更新后若校验失败，请保留新文件并手动合并，勿强制替换。
 
 
@@ -57,6 +70,7 @@ manifest.json 列出源文件、安装位置和已知版本哈希。发现未知
 | watchdog-off.bat | watchdog-off.bat |
 | watchdog-on.bat | watchdog-on.bat |
 | whale-watch-once.vbs | whale-watch-once.vbs |
+| watch-ollama.ps1 | watch-ollama.ps1 |
 | whale-watch.ps1 | whale-watch.ps1 |
 | 停止WhaleLife.bat | 停止WhaleLife.bat |
 | 启动-走代理.bat | 启动-走代理.bat |

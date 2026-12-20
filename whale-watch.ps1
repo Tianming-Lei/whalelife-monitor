@@ -261,6 +261,15 @@ function Invoke-ModuleWatch {
   }
 }
 
+function Invoke-OllamaWatch {
+  $file=Join-Path $PSScriptRoot 'watch-ollama.ps1'
+  if($Port -ne 9270 -or $Root -ne $PSScriptRoot -or !(Test-Path -LiteralPath $file -PathType Leaf)){return $true}
+  try{$status=& $file}catch{$status='failed'}
+  if($status -in 'off','healthy','busy','started'){return $true}
+  Write-Log ("ollama="+$status)
+  return $false
+}
+
 if ($Once) {
   if ($LoginFallback) {
     $task = Get-ScheduledTask -TaskName WhaleLifeWatch -TaskPath '\' -ErrorAction Stop
@@ -274,6 +283,7 @@ if ($Once) {
   try {
     try { $held = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
     if (!$held) { Write-Log 'watchdog check already running'; exit 0 }
+    $ollamaOK = Invoke-OllamaWatch
     $consoleResult = Invoke-Cycle
     $qqResult = 'skipped'
     if ($consoleResult -in 'healthy','recovered','restarted') { $qqResult = Invoke-SharedQQ }
@@ -290,7 +300,7 @@ if ($Once) {
     $ttsResult = Invoke-TtsCycle
     $moduleOK = $true
     if ($consoleResult -in 'healthy','recovered','restarted') { $moduleOK = Invoke-ModuleWatch }
-    if (!$moduleOK) { exit 1 }
+    if (!$moduleOK -or !$ollamaOK) { exit 1 }
     $qqFailed = $qqResult -in 'request-error','missing','unverified'
     if ($qqFailed -or $LoginFallback) { Write-Log ("qq=$qqResult login=$LoginFallback") }
     if ($LoginFallback -or $consoleResult -ne 'healthy' -or $ttsResult -ne 'healthy') {
@@ -321,6 +331,7 @@ Set-Content -LiteralPath $pidFile -Value $PID -Encoding ASCII
 Write-Log ('watchdog resident start: console port=' + $Port + ' tts port=' + $TtsPort + ' interval=' + $IntervalSeconds + 's startTimeout=' + $StartTimeoutSeconds + 's maxRestartsPerHour=' + $MaxRestartsPerHour)
 
 while ($true) {
+  $null = Invoke-OllamaWatch
   $null = Invoke-Cycle
   $null = Invoke-TtsCycle
   Start-Sleep -Seconds $IntervalSeconds
