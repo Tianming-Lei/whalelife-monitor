@@ -1,6 +1,6 @@
 {
   "module": "whalelife-monitor",
-  "version": "2026.12.20.3",
+  "version": "2026.12.20.4",
   "files": [
     {
       "source": "install-watch-task.ps1",
