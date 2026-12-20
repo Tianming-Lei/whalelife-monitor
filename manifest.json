@@ -1,6 +1,6 @@
 {
   "module": "whalelife-monitor",
-  "version": "2026.12.20.7",
+  "version": "2026.12.20.8",
   "files": [
     {
       "source": "install-watch-task.ps1",
@@ -179,15 +179,17 @@
       "path": "remove-watch.ps1",
       "accept": [
         "04b77f52a862ba76c2d7ffa04223ef7f70f908c6666e9a604e8d64a2a2c6570b",
+        "2710e86003184074e3c2bdb7d16bad2ac785539f4bdc2d448d25a116d54e3471",
         "551bb1318cbceed640b2602efce8326dce232df6f58ee61b4bfa1257c37ccafb",
         "7559b9e5dac437082e6f4dcb8724faa9d0b6ab5beb8fd4945e1bbc969e44ff94",
+        "ae983d788803e8e6a063a6af06cb45fa340d1b7b3e97907b713d360cd38196a4",
         "b6c03177ab7412b777275c023200897bba1717f55fc106dbb7127c8f55861e70",
         "bbb19691eb255ff4355876c9a4dd203074b276b74c35c9a13851e927b9b9b5fd",
         "d5490d4db13a131e5a6fc5acee14c793dad4a1ca5c04a6979ced4f74299607d3",
         "dbc990ee6577d3eac46b4b4d4f20fbdbbcae9ec6eb14c123bed838e520b82e6f"
       ],
       "create": true,
-      "sha256": "b6c03177ab7412b777275c023200897bba1717f55fc106dbb7127c8f55861e70"
+      "sha256": "ae983d788803e8e6a063a6af06cb45fa340d1b7b3e97907b713d360cd38196a4"
     },
     {
       "source": "卸载鲸鱼守护.bat",
@@ -232,10 +234,11 @@
       "path": "watch-ollama.ps1",
       "accept": [
         "296ca9eb70cef90645684b2e2eaaa2ce100badfd10618edeaf1fa8259bcd0ba5",
-        "564e4354378a32776a51e39c82554afbd3bfcd399ed5db129229630d0e5c410d"
+        "564e4354378a32776a51e39c82554afbd3bfcd399ed5db129229630d0e5c410d",
+        "6c75614bbdfc6d1d13d0201911c432574c400c5ce7d56075b3d59f975035be52"
       ],
       "create": true,
-      "sha256": "296ca9eb70cef90645684b2e2eaaa2ce100badfd10618edeaf1fa8259bcd0ba5"
+      "sha256": "6c75614bbdfc6d1d13d0201911c432574c400c5ce7d56075b3d59f975035be52"
     }
   ]
 }
