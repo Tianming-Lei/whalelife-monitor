@@ -1,6 +1,6 @@
 {
   "module": "whalelife-monitor",
-  "version": "2026.12.20.6",
+  "version": "2026.12.20.7",
   "files": [
     {
       "source": "install-watch-task.ps1",
@@ -181,11 +181,13 @@
         "04b77f52a862ba76c2d7ffa04223ef7f70f908c6666e9a604e8d64a2a2c6570b",
         "551bb1318cbceed640b2602efce8326dce232df6f58ee61b4bfa1257c37ccafb",
         "7559b9e5dac437082e6f4dcb8724faa9d0b6ab5beb8fd4945e1bbc969e44ff94",
+        "b6c03177ab7412b777275c023200897bba1717f55fc106dbb7127c8f55861e70",
         "bbb19691eb255ff4355876c9a4dd203074b276b74c35c9a13851e927b9b9b5fd",
+        "d5490d4db13a131e5a6fc5acee14c793dad4a1ca5c04a6979ced4f74299607d3",
         "dbc990ee6577d3eac46b4b4d4f20fbdbbcae9ec6eb14c123bed838e520b82e6f"
       ],
       "create": true,
-      "sha256": "bbb19691eb255ff4355876c9a4dd203074b276b74c35c9a13851e927b9b9b5fd"
+      "sha256": "b6c03177ab7412b777275c023200897bba1717f55fc106dbb7127c8f55861e70"
     },
     {
       "source": "卸载鲸鱼守护.bat",
