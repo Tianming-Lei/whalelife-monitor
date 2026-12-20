@@ -1,6 +1,6 @@
 {
   "module": "whalelife-monitor",
-  "version": "2026.12.20",
+  "version": "2026.12.20.2",
   "files": [
     {
       "source": "install-watch-task.ps1",
@@ -110,14 +110,18 @@
     {
       "source": "whale-watch.ps1",
       "path": "whale-watch.ps1",
-      "sha256": "a2abf3f4d0ab7a542f247a73f65adf25b8b2a321637a2c537a7a776bacb38970",
+      "sha256": "cbb154a6c5d38ce65c6eac997622ee8301d34e16fcface8814d491f3a01f2546",
       "accept": [
+        "cbb154a6c5d38ce65c6eac997622ee8301d34e16fcface8814d491f3a01f2546",
         "a2abf3f4d0ab7a542f247a73f65adf25b8b2a321637a2c537a7a776bacb38970",
         "100b9a13f5bbf6996423edb83e873b00eb75a761015fe6165ebf2193c6ede576",
         "07b3c5d25ffd45c4c9281906e876d7dc3d7f36e4d85e165ba0533dc7ed5a610c",
         "6fa34713d8f1a4028e157c446711a33ec4fd89b4b93ea87fbbbbdee79b879648",
         "d194c438b714d0e9e1fb7c2db2f5dd904f5b806aff8d7d73d51cf34079d76154",
-        "d218381afe3b93328b18f01d02e91b46e702a591dbe84a4b415070aea75ed363"
+        "d218381afe3b93328b18f01d02e91b46e702a591dbe84a4b415070aea75ed363",
+        "a24c4f1d31489419f10ba3f9cb8ea2bf4751d51a3d032534b9dd7687af3e78a1",
+        "c1991c409f69d116e7b2f595f852149b40525d026bab599b887dcaa8af532dff",
+        "e4565dc60cd118f1b0a8aebee4d429992b805e8e80220c6ee8d848a286ce6146"
       ],
       "create": true
     },
@@ -150,6 +154,73 @@
         "f76d02903d04c0ca6d3b3d4e1b7ce86e435731ecead9629181eb192262c757aa"
       ],
       "create": true
+    },
+    {
+      "source": "watch-host.ps1",
+      "path": "watch-host.ps1",
+      "accept": [
+        "9bfb22e09dee4f19dddba344d791b28d781f92ccc0174a214a4f70ba1e466930"
+      ],
+      "create": true,
+      "sha256": "9bfb22e09dee4f19dddba344d791b28d781f92ccc0174a214a4f70ba1e466930"
+    },
+    {
+      "source": "watch-edge.ps1",
+      "path": "watch-edge.ps1",
+      "accept": [
+        "77190d8dff6a2c26199666e13e073e95e18d51a002910442e5be32e44ff5e8cd"
+      ],
+      "create": true,
+      "sha256": "77190d8dff6a2c26199666e13e073e95e18d51a002910442e5be32e44ff5e8cd"
+    },
+    {
+      "source": "remove-watch.ps1",
+      "path": "remove-watch.ps1",
+      "accept": [
+        "dbc990ee6577d3eac46b4b4d4f20fbdbbcae9ec6eb14c123bed838e520b82e6f",
+        "04b77f52a862ba76c2d7ffa04223ef7f70f908c6666e9a604e8d64a2a2c6570b",
+        "551bb1318cbceed640b2602efce8326dce232df6f58ee61b4bfa1257c37ccafb"
+      ],
+      "create": true,
+      "sha256": "dbc990ee6577d3eac46b4b4d4f20fbdbbcae9ec6eb14c123bed838e520b82e6f"
+    },
+    {
+      "source": "卸载鲸鱼守护.bat",
+      "path": "卸载鲸鱼守护.bat",
+      "accept": [
+        "13b31a55c0204f98eea919a3804c10631ffd8f1b2d673eac39a762de152e0502"
+      ],
+      "create": true,
+      "sha256": "13b31a55c0204f98eea919a3804c10631ffd8f1b2d673eac39a762de152e0502"
+    },
+    {
+      "source": "plugin-process.ts",
+      "path": "core/plugin-process.ts",
+      "accept": [
+        "686af457c79413b0b4c6e19577f0285b7d011bc84699057c259ae56d3cf4d221",
+        "ecb8b4ee194f8409ce85482462f5ff536b59d5152f09e8a87af64b7dfcbd3aa2"
+      ],
+      "create": false,
+      "sha256": "686af457c79413b0b4c6e19577f0285b7d011bc84699057c259ae56d3cf4d221"
+    },
+    {
+      "source": "runtime.ts",
+      "path": "core/runtime.ts",
+      "accept": [
+        "7775afab5710420e1e607230251083b579fe84eefe1f9b2da6cb5abea6e1e891",
+        "799389c2458d076ba58c4ddefdeb685dd6021f13ed4ed31bf6a6052bfc6e95f5"
+      ],
+      "create": false,
+      "sha256": "7775afab5710420e1e607230251083b579fe84eefe1f9b2da6cb5abea6e1e891"
+    },
+    {
+      "source": "watch-modules.mjs",
+      "path": "watch-modules.mjs",
+      "accept": [
+        "4b704d193326f89339e621580425db95a3726ce6e58657c39a4a8685b97676da"
+      ],
+      "create": true,
+      "sha256": "4b704d193326f89339e621580425db95a3726ce6e58657c39a4a8685b97676da"
     }
   ]
 }

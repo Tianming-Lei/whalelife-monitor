@@ -1,5 +1,18 @@
 # WhaleLife 启停与状态监控
 
+## 2026.12.20.2 更新与卸载
+
+安装后请保留本目录和鲸鱼 backups 下的安装记录。双击本包的 **卸载补丁.bat**，按编号选择匹配的安装记录，输入大写 YES 确认。自定义目录使用 PowerShell 运行 `.\remove-module.ps1 -Root '鲸鱼目录' -ComfyRoot 'ComfyUI目录'`。先关闭对应程序和守护任务，保留脚本供校验。多个包共享文件时按安装的逆序恢复。恢复前会再次备份，发现未知修改即停止。合集按整次安装还原。没有安装记录时不能自动还原手工覆盖的文件。
+
+### 共享守护
+
+- 核对 D:\whalelife、D:\nodejs\node-v24.24.0-win-x64 及语音路径。先按下文预检、安装并重启鲸鱼。需要自启时使用 watchdog-on.bat，登录和每五分钟巡检共用 WhaleLifeWatch。安装脚本本身不会注册任务。使用 watchdog-off.bat 注销任务。显卡和 Breeze 的登录脚本需单独配置，勿重复添加。
+- watch-host.ps1、watch-edge.ps1 分别处理主程序和 Edge TTS。全模块保活依赖 watch-modules.mjs 以及配套 core/runtime.ts 和 core/plugin-process.ts。遇到短暂的宿主卡顿会复核心跳。巡检只尝试恢复已启用、失败的外部插件，先等 3.5 秒再复查，逐项检查依赖与恢复结果。同一模块每 15 分钟最多尝试一次，每小时最多三次。失败记录见 logs/modules-watch.log（UTC）。不会重放中断的动作。
+- QQ 主连接由 qq-keepalive 包负责。安装该包后运行 QQ保活管理.bat 选择 2 开启共享保活。口令从本机配置读取，不需要写在脚本中。请勿再添加独立 QQ 任务。
+- 在鲸鱼目录运行 **卸载鲸鱼守护.bat**。1 至 5 依次对应主程序、Edge TTS、QQ、显卡、Breeze，7 单独移除智能保活，6 卸载全部守护。输入 YES 才会执行。注销共享任务时使用同一账户以管理员身份运行。保留主干防误判修复。若要还原安装前的所有文件，请先用 watchdog-off.bat 注销任务，移出自己添加的登录脚本，再从原安装包使用卸载补丁入口。
+- 核心文件只匹配清单列明的版本。上游更新后若校验失败，请保留新文件并手动合并，勿强制替换。
+
+
 使用 status.bat 查看状态。启动.bat 默认直连，启动-走代理.bat 供本地代理可用时使用。watchdog-on.bat 和 watchdog-off.bat 用于管理计划任务，安装脚本不自动启用任务。停止WhaleLife.bat 负责有意停止。守护脚本核对进程身份和启动标记，避免误停其他程序。脚本包含 D:\whalelife、Node 路径及语音服务路径假设，启用前核实。只要一套 WhaleLifeWatch 计划任务。zip 分支另含八模块合集 dist-whalelife-suite.zip。
 
 登录启动和每五分钟巡检共用一个任务。更新脚本后运行 watchdog-on.bat 注册当前用户登录触发器。若已有默认巡检任务且没有修改任务的权限，可将 whale-watch-once.vbs 复制到当前用户的 shell:startup 文件夹，命名为 WhaleLifeWatch.vbs。此入口仅在默认任务启用且没有登录触发器时工作，移除该副本即可撤销。手动停止后不会自动启动。登录入口在 logs/whale-watch.log 记录开机时间和检查结果。
@@ -36,3 +49,10 @@ manifest.json 列出源文件、安装位置和已知版本哈希。发现未知
 | 停止WhaleLife.bat | 停止WhaleLife.bat |
 | 启动-走代理.bat | 启动-走代理.bat |
 | 启动.bat | 启动.bat |
+| watch-host.ps1 | watch-host.ps1 |
+| watch-edge.ps1 | watch-edge.ps1 |
+| remove-watch.ps1 | remove-watch.ps1 |
+| 卸载鲸鱼守护.bat | 卸载鲸鱼守护.bat |
+| plugin-process.ts | core/plugin-process.ts |
+| runtime.ts | core/runtime.ts |
+| watch-modules.mjs | watch-modules.mjs |
