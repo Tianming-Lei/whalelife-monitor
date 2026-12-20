@@ -1,6 +1,6 @@
 {
   "module": "whalelife-monitor",
-  "version": "2026.12.20.4",
+  "version": "2026.12.20.6",
   "files": [
     {
       "source": "install-watch-task.ps1",
@@ -110,17 +110,18 @@
     {
       "source": "whale-watch.ps1",
       "path": "whale-watch.ps1",
-      "sha256": "cbb154a6c5d38ce65c6eac997622ee8301d34e16fcface8814d491f3a01f2546",
+      "sha256": "8eef0915dedbc7008f899c9a28491fd8329e8653068e3373d82a4ac52e0f5145",
       "accept": [
-        "cbb154a6c5d38ce65c6eac997622ee8301d34e16fcface8814d491f3a01f2546",
-        "a2abf3f4d0ab7a542f247a73f65adf25b8b2a321637a2c537a7a776bacb38970",
-        "100b9a13f5bbf6996423edb83e873b00eb75a761015fe6165ebf2193c6ede576",
         "07b3c5d25ffd45c4c9281906e876d7dc3d7f36e4d85e165ba0533dc7ed5a610c",
+        "100b9a13f5bbf6996423edb83e873b00eb75a761015fe6165ebf2193c6ede576",
         "6fa34713d8f1a4028e157c446711a33ec4fd89b4b93ea87fbbbbdee79b879648",
+        "8eef0915dedbc7008f899c9a28491fd8329e8653068e3373d82a4ac52e0f5145",
+        "a24c4f1d31489419f10ba3f9cb8ea2bf4751d51a3d032534b9dd7687af3e78a1",
+        "a2abf3f4d0ab7a542f247a73f65adf25b8b2a321637a2c537a7a776bacb38970",
+        "c1991c409f69d116e7b2f595f852149b40525d026bab599b887dcaa8af532dff",
+        "cbb154a6c5d38ce65c6eac997622ee8301d34e16fcface8814d491f3a01f2546",
         "d194c438b714d0e9e1fb7c2db2f5dd904f5b806aff8d7d73d51cf34079d76154",
         "d218381afe3b93328b18f01d02e91b46e702a591dbe84a4b415070aea75ed363",
-        "a24c4f1d31489419f10ba3f9cb8ea2bf4751d51a3d032534b9dd7687af3e78a1",
-        "c1991c409f69d116e7b2f595f852149b40525d026bab599b887dcaa8af532dff",
         "e4565dc60cd118f1b0a8aebee4d429992b805e8e80220c6ee8d848a286ce6146"
       ],
       "create": true
@@ -177,12 +178,14 @@
       "source": "remove-watch.ps1",
       "path": "remove-watch.ps1",
       "accept": [
-        "dbc990ee6577d3eac46b4b4d4f20fbdbbcae9ec6eb14c123bed838e520b82e6f",
         "04b77f52a862ba76c2d7ffa04223ef7f70f908c6666e9a604e8d64a2a2c6570b",
-        "551bb1318cbceed640b2602efce8326dce232df6f58ee61b4bfa1257c37ccafb"
+        "551bb1318cbceed640b2602efce8326dce232df6f58ee61b4bfa1257c37ccafb",
+        "7559b9e5dac437082e6f4dcb8724faa9d0b6ab5beb8fd4945e1bbc969e44ff94",
+        "bbb19691eb255ff4355876c9a4dd203074b276b74c35c9a13851e927b9b9b5fd",
+        "dbc990ee6577d3eac46b4b4d4f20fbdbbcae9ec6eb14c123bed838e520b82e6f"
       ],
       "create": true,
-      "sha256": "dbc990ee6577d3eac46b4b4d4f20fbdbbcae9ec6eb14c123bed838e520b82e6f"
+      "sha256": "bbb19691eb255ff4355876c9a4dd203074b276b74c35c9a13851e927b9b9b5fd"
     },
     {
       "source": "卸载鲸鱼守护.bat",
@@ -221,6 +224,16 @@
       ],
       "create": true,
       "sha256": "4b704d193326f89339e621580425db95a3726ce6e58657c39a4a8685b97676da"
+    },
+    {
+      "source": "watch-ollama.ps1",
+      "path": "watch-ollama.ps1",
+      "accept": [
+        "296ca9eb70cef90645684b2e2eaaa2ce100badfd10618edeaf1fa8259bcd0ba5",
+        "564e4354378a32776a51e39c82554afbd3bfcd399ed5db129229630d0e5c410d"
+      ],
+      "create": true,
+      "sha256": "296ca9eb70cef90645684b2e2eaaa2ce100badfd10618edeaf1fa8259bcd0ba5"
     }
   ]
 }
