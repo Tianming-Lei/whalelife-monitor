@@ -24,8 +24,8 @@ $endpoint='http://127.0.0.1:11434'
 function EnabledNow {
   (Test-Path -LiteralPath $enabled -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $logs 'whale-watch.enabled') -PathType Leaf)
 }
-function ReadApi($api){
-      $req=[Net.HttpWebRequest]::Create("$endpoint/api/$api")
+function ReadApi($api,$baseUrl=$endpoint){
+      $req=[Net.HttpWebRequest]::Create("$baseUrl/api/$api")
       $req.Proxy=$null
       $req.AllowAutoRedirect=$false
       $req.Timeout=3500
@@ -33,6 +33,7 @@ function ReadApi($api){
       $req.KeepAlive=$false
       $r=$req.GetResponse()
       try{
+        if([int]$r.StatusCode -ne 200){throw "Unexpected Ollama response"}
         $reader=New-Object IO.StreamReader($r.GetResponseStream())
         try{$reply=$reader.ReadToEnd()|ConvertFrom-Json}finally{$reader.Dispose()}
       }finally{$r.Dispose()}
@@ -281,6 +282,9 @@ function ObserveUpdates {
     $revision=[IO.File]::GetLastWriteTimeUtc($self)
     $pending=$false
     $last=''
+    $desktopKey=''
+    $recheckAt=[datetime]::MaxValue
+    $desktopChecks=0
     while((EnabledNow) -and [IO.File]::GetLastWriteTimeUtc($self) -eq $revision){
       if($script:finishedWizard){try{WatchFinishedWizard}catch{$script:finishedWizard=$null;WriteStatus ("update-wizard-check-error-"+$_.InvocationInfo.ScriptLineNumber)}}
       if(UpdateActive){
@@ -310,6 +314,24 @@ function ObserveUpdates {
           $pending=$retries -lt 6 -and ($answer -in 'busy','port-conflict','not-ready','startup-port-conflict','startup-not-ready' -or $answer -like 'error-*')
           $last=''
         }
+      }else{
+        # A transition gets a bounded recheck. Keep the existing scheduled
+        # task as a safety net and never launch here during an upgrade.
+        $apps=[Diagnostics.Process]::GetProcessesByName('ollama app')
+        try{$key=(@($apps|ForEach-Object {$_.Id}|Sort-Object) -join ',')}
+        finally{foreach($appProc in $apps){$appProc.Dispose()}}
+        if($key -ne $desktopKey){
+          $desktopKey=$key
+          $desktopChecks=0
+          $recheckAt=[datetime]::UtcNow.AddSeconds($(if($key){5}else{1}))
+        }elseif([datetime]::UtcNow -ge $recheckAt -and (EnabledNow) -and [IO.File]::GetLastWriteTimeUtc($self) -eq $revision){
+          $recheckAt=[datetime]::MaxValue
+          $answer=& $self -Action Check
+          $desktopChecks++
+          if($desktopChecks -lt 3 -and $answer -in 'busy','not-ready','port-conflict'){
+            $recheckAt=[datetime]::UtcNow.AddSeconds(10)
+          }
+        }
       }
       Start-Sleep -Milliseconds 1500
     }
@@ -329,6 +351,112 @@ function WriteStatus($message){
   Add-Content -LiteralPath $log -Encoding UTF8 -Value ("$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $message")
 }
 
+
+# Desktop sharing is only recognized for the local app's signed server.
+# No changes to network exposure, desktop preferences, or other applications.
+function ServerSignature {
+  # A Windows PowerShell observer may inherit PS 7's incompatible module path.
+  $module=Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1'
+  Import-Module -Name $module -Scope Local -ErrorAction Stop
+  return Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $exe -ErrorAction Stop
+}
+function DesktopLayout($listeners){
+  $wide=@($listeners|Where-Object LocalAddress -in '::','0.0.0.0')
+  $loop=@($listeners|Where-Object LocalAddress -eq '127.0.0.1')
+  if($wide.Count -ne 1 -or $loop.Count -gt 1 -or @($listeners).Count -ne 1+$loop.Count){return}
+  if($loop.Count -and $wide[0].OwningProcess -eq $loop[0].OwningProcess){return}
+  return @{desktop=[int]$wide[0].OwningProcess;address=$wide[0].LocalAddress;managed=[int]$loop[0].OwningProcess}
+}
+function ServerIdentity($idToCheck,$expected){
+  $p=Get-Process -Id $idToCheck -ErrorAction SilentlyContinue
+  if(!$p -or $p.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId -or
+      !$p.StartTime -or [WhaleIdleServer]::Image($p.Id) -ne $expected){return}
+  return $p
+}
+function DesktopServer($idToCheck){
+  $p=ServerIdentity $idToCheck $exe
+  if(!$p -or $p.Name -ne 'ollama'){return}
+  $child=Get-CimInstance Win32_Process -Filter "ProcessId=$idToCheck"
+  if(!$child.ParentProcessId){return}
+  $parent=ServerIdentity $child.ParentProcessId (Join-Path (Split-Path $exe) 'ollama app.exe')
+  if(!$parent -or $parent.StartTime -gt $p.StartTime){return}
+  $sig=ServerSignature
+  if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Ollama Inc.'){return}
+  return $p
+}
+function SameServerRecord($p,$record){
+  if(!$p -or $p.Name -ne 'ollama' -or $record.pid -ne $p.Id -or !$record.started){return $false}
+  return ([datetimeoffset]$record.started).UtcDateTime.ToFileTimeUtc() -eq $p.StartTime.ToFileTimeUtc()
+}
+function LocalCatalog($url){
+  $v=ReadApi 'version' $url
+  $t=ReadApi 'tags' $url
+  if(!$v.version -or @($t.models.name) -notcontains 'qwen3.5:4b'){return}
+  $items=foreach($item in $t.models){
+    if(!$item.name -or $item.digest -notmatch '^[a-f0-9]{64}$'){return}
+    "$($item.name)=$($item.digest)"
+  }
+  return "$($v.version)|"+(@($items|Sort-Object) -join '|')
+}
+function ServerIdle($url){
+  $info=ReadApi 'ps' $url
+  return $null -ne $info.models -and !@($info.models).Count
+}
+function CanRelease($layout,$connections){
+  $now=DesktopLayout @($connections|Where-Object State -eq Listen)
+  if(!$now -or !$layout.managed -or $now.managed -ne $layout.managed -or $now.desktop -ne $layout.desktop -or $now.address -ne $layout.address){return $false}
+  return !($connections|Where-Object {$_.OwningProcess -eq $layout.managed -and $_.State -notin 'Listen','TimeWait','Closed','Bound'})
+}
+function ResolveDesktop {
+  $layout=DesktopLayout @(Get-NetTCPConnection -LocalPort 11434 -State Listen -ErrorAction Stop)
+  if(!$layout){return 'port-conflict'}
+  InitializeStop
+  $desktop=DesktopServer $layout.desktop
+  if(!$desktop){return 'port-conflict'}
+  if(!$layout.managed){
+    if(!(LocalCatalog $endpoint)){return 'model-missing'}
+    if($desktop.HasExited){return 'not-ready'}
+    return 'healthy'
+  }
+  if(!(Test-Path -LiteralPath $state -PathType Leaf)){return 'port-conflict'}
+  $server=ServerIdentity $layout.managed $exe
+  if(!(SameServerRecord $server (Get-Content -LiteralPath $state -Raw|ConvertFrom-Json))){return 'port-conflict'}
+  if($desktop.StartTime -gt (Get-Date).AddSeconds(-4)){return 'busy'}
+  $stamp=$server.StartTime.ToFileTimeUtc()
+  $gate=New-Object Threading.Mutex($false,'Local\WhaleLifeLocalInference')
+  $taken=$false
+  try{
+    try{$taken=$gate.WaitOne(0)}catch [Threading.AbandonedMutexException]{$taken=$true}
+    if(!$taken){return 'busy'}
+    # A different IPv4 loopback address reaches the wildcard, not the
+    # specific 127.0.0.1 binding. An IPv6-only socket cannot take over.
+    $alt='http://127.0.0.2:11434'
+    $catalog=LocalCatalog $alt
+    if(!$catalog -or (LocalCatalog $endpoint) -cne $catalog){return 'port-conflict'}
+    if(!(ServerIdle $alt) -or !(ServerIdle $endpoint)){return 'busy'}
+    if(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($server.Id) AND Name <> 'conhost.exe'"){return 'busy'}
+    if(!(EnabledNow) -or (UpdateActive) -or [Diagnostics.Process]::GetProcessesByName('OllamaSetup').Length){return 'busy'}
+    if(!(SameServerRecord $server (Get-Content -LiteralPath $state -Raw|ConvertFrom-Json))){return 'port-conflict'}
+    if(!(CanRelease $layout @(Get-NetTCPConnection -LocalPort 11434 -ErrorAction Stop))){return 'busy'}
+    if($server.HasExited -or $desktop.HasExited -or !(EnabledNow)){return 'busy'}
+    if(![WhaleIdleServer]::Stop($server.Id,$stamp)){return 'handoff-failed'}
+    WriteStatus 'desktop-handoff'
+    for($i=0;$i -lt 8;$i++){
+      Start-Sleep -Milliseconds 250
+      $current=ServiceState
+      if($current -eq 'down'){return 'down'}
+      $after=DesktopLayout @(Get-NetTCPConnection -State Listen -LocalPort 11434 -ErrorAction SilentlyContinue)
+      if($after -and !$after.managed -and $after.desktop -eq $desktop.Id -and !$desktop.HasExited){
+        if((LocalCatalog $endpoint) -ceq $catalog){return 'healthy'}
+        return 'not-ready'
+      }
+    }
+    return 'not-ready'
+  }finally{
+    if($taken){$gate.ReleaseMutex()}
+    $gate.Dispose()
+  }
+}
 
 function ServiceState {
   $sockets=@([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object Port -eq 11434)
@@ -362,9 +490,16 @@ function CheckService {
   if(UpdateActive){return 'busy'}
   $status=ServiceState
   if($status -eq 'not-ready'){Start-Sleep 2;$status=ServiceState}
+  if($status -eq 'port-conflict'){
+    try{$status=ResolveDesktop}
+    catch{
+      WriteStatus ('desktop-check-error-'+$_.InvocationInfo.ScriptLineNumber)
+      return 'port-conflict'
+    }
+  }
   if($status -ne 'down'){return $status}
   if(!(Test-Path -LiteralPath $exe -PathType Leaf)){return 'missing-exe'}
-  $sig=Get-AuthenticodeSignature -LiteralPath $exe
+  $sig=ServerSignature
   if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Ollama Inc.'){return 'signature-invalid'}
   $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
   $recent=@()

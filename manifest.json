@@ -1,6 +1,6 @@
 {
   "module": "whalelife-monitor",
-  "version": "2026.12.20.9",
+  "version": "2026.12.26.5",
   "files": [
     {
       "source": "install-watch-task.ps1",
@@ -236,6 +236,7 @@
       "source": "watch-ollama.ps1",
       "path": "watch-ollama.ps1",
       "accept": [
+        "ee802fb76e04d7afcd670cce3e089191bd61a12641f581fe7c77b4e78d061c96",
         "001c84bf63c10e8e6bef0cf67e98362b6d27478c3c3a984dc4ee170a1e73cd4e",
         "12e9b5479bd1c30066a8fbb0a5c95e441ab134be7041d130553862c08473e41c",
         "296ca9eb70cef90645684b2e2eaaa2ce100badfd10618edeaf1fa8259bcd0ba5",
@@ -243,7 +244,7 @@
         "6c75614bbdfc6d1d13d0201911c432574c400c5ce7d56075b3d59f975035be52"
       ],
       "create": true,
-      "sha256": "001c84bf63c10e8e6bef0cf67e98362b6d27478c3c3a984dc4ee170a1e73cd4e"
+      "sha256": "ee802fb76e04d7afcd670cce3e089191bd61a12641f581fe7c77b4e78d061c96"
     }
   ]
 }
