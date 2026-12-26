@@ -1,5 +1,9 @@
 # WhaleLife 启停与状态监控
 
+## 2026.12.27.4 八模块合集更新
+
+[下载八模块合集](https://github.com/Tianming-Lei/whalelife-monitor/raw/zip/dist-whalelife-suite.zip)。画室支持智能负面词、全开、全关及沿用工作流预设。独立守护包保持 2026.12.26.8。
+
 ## 2026.12.27.3 八模块合集更新
 
 [下载八模块合集](https://github.com/Tianming-Lei/whalelife-monitor/raw/zip/dist-whalelife-suite.zip)。画室增加按需补词、动态表情制作与当前 QQ 私聊回复。独立守护包保持 2026.12.26.8。
