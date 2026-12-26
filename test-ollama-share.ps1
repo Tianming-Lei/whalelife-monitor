@@ -12,7 +12,7 @@ if(!$ScriptPath){
 $tokens=$null;$errors=$null
 $tree=[Management.Automation.Language.Parser]::ParseFile($ScriptPath,[ref]$tokens,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
-$definitions=@('DesktopLayout','SameServerRecord','LocalCatalog','ServerIdle','CanRelease')
+$definitions=@('DesktopLayout','SameServerRecord','LocalCatalog','ServerIdle','CanRelease','DesktopDelay')
 foreach($fn in $definitions){
   $part=$tree.Find({param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $fn},$true)
   if(!$part){throw $fn}
@@ -58,4 +58,49 @@ Assert-Case (!(LocalCatalog 'mock')) 'invalid digest'
 $responses.tags.models[0].name='other'
 $responses.tags.models[0].digest='a'*64
 Assert-Case (!(LocalCatalog 'mock')) 'model missing'
+
+# A pooled desktop connection can remain open after the first three checks.
+Assert-Case ((DesktopDelay 'busy' 4 $true 120) -eq 5) 'retry past the third busy check'
+Assert-Case ((DesktopDelay 'not-ready' 9 $true 1) -eq 5) 'late HTTP readiness'
+Assert-Case ((DesktopDelay 'busy' 9 $true 0) -eq 0) 'bounded window'
+Assert-Case ((DesktopDelay 'busy' 3 $false 100) -eq 0) 'desktop closed'
+Assert-Case ((DesktopDelay 'port-conflict' 3 $true 120) -eq 0) 'unverified listener'
+Assert-Case ((DesktopDelay 'port-conflict' 1 $true 120) -eq 10) 'early retry'
+Assert-Case ((DesktopDelay 'healthy' 1 $true 120) -eq 0) 'healthy'
+Assert-Case ((DesktopDelay 'off' 1 $true 120) -eq 0) 'disabled'
+
+# Exercise only the inner API validation block with mock responses. Do not
+# evaluate the enclosing process-management or mutex code.
+$resolve=$tree.Find({param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'ResolveDesktop'},$true)
+$apiBlock=$resolve.Find({param($x)
+  $x -is [Management.Automation.Language.TryStatementAst] -and
+  $x.Body.Statements[0].Extent.Text -match '^\$catalog=LocalCatalog' -and $x.CatchClauses.Count -eq 1
+},$true)
+if(!$apiBlock -or $apiBlock.Extent.Text -match 'Stop\(|Start-Process|Get-Process'){throw 'unexpected API checks'}
+$probe=[scriptblock]::Create($apiBlock.Extent.Text+[Environment]::NewLine+'return "ready"')
+$desktop=[pscustomobject]@{StartTime=Get-Date;HasExited=$false}
+$server=[pscustomobject]@{HasExited=$false}
+$alt='desktop';$endpoint='managed'
+function ReadApi($api,$url){
+  if($url -eq $alt -and $mode -eq 'timeout'){throw [Net.WebException]::new('cold start')}
+  if($api -eq 'version'){return @{version='test'}}
+  if($api -eq 'tags'){
+    $digest='a'*64
+    if($url -eq $alt -and $mode -eq 'different'){$digest='b'*64}
+    return @{models=@([pscustomobject]@{name='qwen3.5:4b';digest=$digest})}
+  }
+  if($mode -eq 'loaded' -and $url -eq $endpoint){return @{models=@(1)}}
+  return @{models=@()}
+}
+$mode='timeout'
+Assert-Case ((& $probe) -eq 'busy') 'verified pair warming up'
+$desktop.StartTime=(Get-Date).AddSeconds(-120)
+Assert-Case ((& $probe) -eq 'not-ready') 'HTTP still unavailable'
+$mode='different'
+Assert-Case ((& $probe) -eq 'port-conflict') 'different catalog'
+$mode='loaded'
+Assert-Case ((& $probe) -eq 'busy') 'old service still in use'
+$mode='same'
+Assert-Case ((& $probe) -eq 'ready') 'matching idle servers'
+
 Write-Output "$cases desktop sharing checks passed"
