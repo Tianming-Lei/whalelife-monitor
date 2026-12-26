@@ -1,5 +1,9 @@
 # WhaleLife 启停与状态监控
 
+## 2026.12.27.8 八模块合集更新
+
+[下载八模块合集](https://github.com/Tianming-Lei/whalelife-monitor/raw/zip/dist-whalelife-suite.zip)。QQ 私聊支持指定语音直发并核对送达回执，独立守护包不变。
+
 ## 2026.12.27.7 八模块合集更新
 
 [下载八模块合集](https://github.com/Tianming-Lei/whalelife-monitor/raw/zip/dist-whalelife-suite.zip)。优化 Breeze 按需启动和 QQ 自查状态。独立守护包不变。
