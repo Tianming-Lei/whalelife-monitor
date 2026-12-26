@@ -221,6 +221,58 @@ public static class WhaleIdleServer {
   [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr h,uint code);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h,int flags,System.Text.StringBuilder path,ref int size);
+  // Owner-module TCP rows include the socket creation FILETIME. Filter in
+  // memory before creating any PowerShell objects, including on busy PCs.
+  [DllImport("iphlpapi.dll")]
+  static extern uint GetExtendedTcpTable([Out] byte[] table,ref int size,bool sort,int family,int kind,int reserved);
+  public sealed class SocketRow {
+    public string LocalAddress,RemoteAddress,State;
+    public int LocalPort,RemotePort,OwningProcess;
+    public DateTime CreationTime;
+  }
+  static int Port(byte[] a,int pos) { return a[pos]*256+a[pos+1]; }
+  static string Address(byte[] a,int pos,bool v6) {
+    byte[] value=new byte[v6?16:4];
+    Buffer.BlockCopy(a,pos,value,0,value.Length);
+    return new System.Net.IPAddress(value).ToString();
+  }
+  public static SocketRow[] Sockets(int managed,int proxy) {
+    if(IntPtr.Size!=8) throw new PlatformNotSupportedException();
+    var list=new System.Collections.Generic.List<SocketRow>();
+    foreach(bool v6 in new bool[]{false,true}) {
+      // Windows x64 MIB_TCP[6]TABLE_OWNER_MODULE, first row aligned at 8.
+      int size=65536;
+      byte[] b=null;
+      uint result=122;
+      for(int retry=0;retry<4 && result==122;retry++) {
+        if(size<=0 || size>33554432) throw new InvalidOperationException();
+        b=new byte[size];
+        result=GetExtendedTcpTable(b,ref size,false,v6?23:2,8,0);
+      }
+      if(result!=0) throw new System.ComponentModel.Win32Exception((int)result);
+      int count=BitConverter.ToInt32(b,0),stride=v6?192:160;
+      if(count<0 || count>(b.Length-8)/stride) throw new InvalidOperationException();
+      for(int i=0;i<count;i++) {
+        int off=8+i*stride;
+        int state=BitConverter.ToInt32(b,off+(v6?48:0));
+        int pid=BitConverter.ToInt32(b,off+(v6?52:20));
+        int lp=Port(b,off+(v6?20:8)),rp=Port(b,off+(v6?44:16));
+        if(lp!=11434 && rp!=11434 && (managed==0 || pid!=managed) &&
+           (proxy==0 || lp!=proxy || state!=2)) continue;
+        if(state==1 || state==11) continue;
+        if(state<2 || state>12 || lp==0) throw new InvalidOperationException();
+        var row=new SocketRow();
+        row.LocalAddress=Address(b,off+(v6?0:4),v6);
+        row.RemoteAddress=Address(b,off+(v6?24:12),v6);
+        row.LocalPort=lp; row.RemotePort=rp; row.OwningProcess=pid;
+        row.CreationTime=DateTime.FromFileTimeUtc(BitConverter.ToInt64(b,off+(v6?56:24)));
+        row.State=((System.Net.NetworkInformation.TcpState)state).ToString();
+        list.Add(row);
+      }
+    }
+    return list.ToArray();
+  }
+
   public static string Image(int pid) {
     IntPtr h=OpenProcess(0x1000,false,pid);
     if(h==IntPtr.Zero) return null;
@@ -228,6 +280,19 @@ public static class WhaleIdleServer {
       int n=32768;
       var path=new System.Text.StringBuilder(n);
       return QueryFullProcessImageName(h,0,path,ref n) ? path.ToString() : null;
+    } finally { CloseHandle(h); }
+  }
+  [DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr h,[Out] ulong[] counts);
+  public static string Activity(int pid,long stamp) {
+    IntPtr h=OpenProcess(0x1000,false,pid);
+    if(h==IntPtr.Zero) return null;
+    try {
+      long started,e,k,u;
+      var c=new ulong[6];
+      if(!GetProcessTimes(h,out started,out e,out k,out u) || started!=stamp || !GetProcessIoCounters(h,c)) return null;
+      // Include all byte counters. The OS also reports zero-byte internal
+      // control operations on idle sockets, independent of client activity.
+      return string.Join("/",c[0],c[1],c[3],c[4],c[5]);
     } finally { CloseHandle(h); }
   }
   public static bool Stop(int pid,long stamp) {
@@ -350,13 +415,13 @@ function ObserveUpdates {
           $desktopChecks=0
           $waitingForClients=$false
           $desktopUntil=[datetime]::UtcNow.AddSeconds(210)
-          $recheckAt=[datetime]::UtcNow.AddSeconds($(if($key){5}else{1}))
-        }elseif([datetime]::UtcNow -ge $recheckAt -and (EnabledNow) -and [IO.File]::GetLastWriteTimeUtc($self) -eq $revision){
-          # The desktop opens pooled connections to the managed listener
-          # before its own server is ready. Wait for those to drain naturally.
-          # No inference mutex is held while polling these local snapshots.
+          $recheckAt=[datetime]::UtcNow.AddSeconds($(if($key){5}else{0}))
+        }
+        if([datetime]::UtcNow -ge $recheckAt -and (EnabledNow) -and [IO.File]::GetLastWriteTimeUtc($self) -eq $revision){
+          # Give the new server time to probe hardware. Afterwards Check
+          # verifies both processes, catalogs and any desktop startup sockets.
           $defer=$false
-          if($key -and [datetime]::UtcNow -lt $desktopUntil){
+          if($key -and ($desktopUntil-[datetime]::UtcNow).TotalSeconds -gt 198){
             try{$defer=(DesktopOverlap) -and (LoopbackInUse)}catch{$defer=$false}
           }
           if($defer){
@@ -369,11 +434,19 @@ function ObserveUpdates {
             $desktopChecks++
             $remaining=($desktopUntil-[datetime]::UtcNow).TotalSeconds
             $delay=DesktopDelay $answer $desktopChecks ([bool]$key) $remaining
+            # The UI can exit just before its server drops the listener.
+            if(!$key -and $desktopChecks -eq 1 -and $answer -eq 'healthy'){$delay=2}
             if($delay){$recheckAt=[datetime]::UtcNow.AddSeconds($delay)}
           }
         }
       }
-      Start-Sleep -Milliseconds 1500
+      if(!$pending -and $desktopKey -match '^\d+$'){
+        # Keep the normal update poll interval, waking early on desktop exit.
+        $tracked=$null
+        try{$tracked=[Diagnostics.Process]::GetProcessById([int]$desktopKey);[void]$tracked.WaitForExit(1500)}
+        catch{Start-Sleep -Milliseconds 250}
+        finally{if($tracked){$tracked.Dispose()}}
+      }else{Start-Sleep -Milliseconds 1500}
     }
   }finally{
     if($heldObserver){$single.ReleaseMutex()}
@@ -422,6 +495,7 @@ function DesktopServer($idToCheck){
   if(!$parent -or $parent.StartTime -gt $p.StartTime){return}
   $sig=ServerSignature
   if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Ollama Inc.'){return}
+  Add-Member -InputObject $p -NotePropertyName OwnerApp -NotePropertyValue $parent
   return $p
 }
 function SameServerRecord($p,$record){
@@ -432,9 +506,10 @@ function LocalCatalog($url){
   $v=ReadApi 'version' $url
   $t=ReadApi 'tags' $url
   if(!$v.version -or @($t.models.name) -notcontains 'qwen3.5:4b'){return}
-  $items=foreach($item in $t.models){
+  $items=@()
+  foreach($item in $t.models){
     if(!$item.name -or $item.digest -notmatch '^[a-f0-9]{64}$'){return}
-    "$($item.name)=$($item.digest)"
+    $items+="$($item.name)=$($item.digest)"
   }
   return "$($v.version)|"+(@($items|Sort-Object) -join '|')
 }
@@ -447,10 +522,71 @@ function CanRelease($layout,$connections){
   if(!$now -or !$layout.managed -or $now.managed -ne $layout.managed -or $now.desktop -ne $layout.desktop -or $now.address -ne $layout.address){return $false}
   return !($connections|Where-Object {$_.OwningProcess -eq $layout.managed -and $_.State -notin 'Listen','TimeWait','Closed','Bound'})
 }
+function LocalProxyPort {
+  try{
+    $u=[uri]$env:HTTPS_PROXY
+    if($u.Scheme -eq 'http' -and $u.Host -eq '127.0.0.1' -and $u.Port -gt 0 -and $u.Port -ne 11434){return $u.Port}
+  }catch{}
+  return 0
+}
+function DesktopRows($managed=0,$proxy=0){
+  $r=@([WhaleIdleServer]::Sockets($managed,$proxy))
+  # Windows represents one dual-stack wildcard as v4 and v6 with the
+  # very same owner and creation time. Do not merge independent bindings.
+  $v6=@($r|Where-Object {$_.LocalPort -eq 11434 -and $_.State -eq 'Listen' -and $_.LocalAddress -eq '::'})
+  foreach($row in $r){
+    if($v6.Count -eq 1 -and $row.State -eq 'Listen' -and $row.LocalPort -eq 11434 -and $row.LocalAddress -eq '0.0.0.0' -and
+       $row.OwningProcess -eq $v6[0].OwningProcess -and $row.CreationTime -eq $v6[0].CreationTime){continue}
+    $row
+  }
+}
+# No open connections, or exclusively the verified desktop's startup pool.
+# Reject unmatched endpoints, new clients, outbound work and ambiguous states.
+function DesktopPool($layout,$app,$rows,$proxy=0){
+  $listen=@($rows|Where-Object {$_.LocalPort -eq 11434 -and $_.State -eq 'Listen'})
+  if(!(CanRelease $layout $listen)){return}
+  $live=@($rows|Where-Object {$_.State -notin 'Listen','Bound','TimeWait','Closed'})
+  $owned=@($live|Where-Object OwningProcess -eq $layout.managed)
+  if(!$owned.Count){return 'empty'}
+  if(!$app -or $app.HasExited -or !$app.StartTime){return}
+  $born=$app.StartTime.ToUniversalTime()
+  if($born -lt [datetime]::UtcNow.AddSeconds(-100)){return}
+  $inbound=@($owned|Where-Object LocalPort -eq 11434)
+  $outbound=@($owned|Where-Object LocalPort -ne 11434)
+  if(!$inbound.Count -or $inbound.Count -gt 2 -or $outbound.Count -gt 1){return}
+  $keys=@()
+  foreach($conn in $inbound){
+    if($conn.LocalAddress -ne '127.0.0.1' -or $conn.RemoteAddress -ne '127.0.0.1' -or $conn.State -ne 'Established'){return}
+    $peer=@($live|Where-Object {$_.RemotePort -eq 11434 -and $_.LocalPort -eq $conn.RemotePort -and
+      $_.LocalAddress -eq $conn.RemoteAddress -and $_.RemoteAddress -eq $conn.LocalAddress})
+    if($peer.Count -ne 1 -or $peer[0].OwningProcess -ne $app.Id -or $peer[0].State -ne 'Established'){return}
+    foreach($side in $conn,$peer[0]){
+      if($side.CreationTime -isnot [datetime]){return}
+      $age=($side.CreationTime.ToUniversalTime()-$born).TotalSeconds
+      if($age -lt 0 -or $age -gt 8){return}
+    }
+    $keys+="$($conn.RemotePort)@$($conn.CreationTime.Ticks)@$($peer[0].CreationTime.Ticks)"
+  }
+  # The desktop's first API calls can also open ONE local proxy connection.
+  # It must be simultaneous with both desktop sockets and remain idle.
+  if($outbound.Count){
+    $o=$outbound[0]
+    if(!$proxy -or $inbound.Count -ne 2 -or $o.State -ne 'Established' -or $o.LocalAddress -ne '127.0.0.1' -or
+       $o.RemoteAddress -ne '127.0.0.1' -or $o.RemotePort -ne $proxy -or $o.CreationTime -isnot [datetime]){return}
+    $via=@($rows|Where-Object {$_.LocalAddress -eq '127.0.0.1' -and $_.LocalPort -eq $proxy -and $_.State -eq 'Listen'})
+    if($via.Count -ne 1 -or !$via[0].OwningProcess -or $via[0].CreationTime -isnot [datetime] -or $via[0].CreationTime.ToUniversalTime() -ge $born){return}
+    foreach($c in $inbound){
+      if([math]::Abs(($o.CreationTime-$c.CreationTime).TotalMilliseconds) -gt 750){return}
+    }
+    $keys+="proxy@$($o.LocalPort)@$($o.CreationTime.Ticks)@$($via[0].OwningProcess)"
+  }
+  return (@($keys|Sort-Object) -join ',')
+}
+
 function ResolveDesktop {
-  $layout=DesktopLayout @(Get-NetTCPConnection -LocalPort 11434 -State Listen -ErrorAction Stop)
-  if(!$layout){return 'port-conflict'}
   InitializeStop
+  $layout=DesktopLayout @(DesktopRows|Where-Object {$_.LocalPort -eq 11434 -and $_.State -eq 'Listen'})
+  if(!$layout){return 'port-conflict'}
   $desktop=DesktopServer $layout.desktop
   if(!$desktop){return 'port-conflict'}
   if(!$layout.managed){
@@ -461,38 +597,55 @@ function ResolveDesktop {
   if(!(Test-Path -LiteralPath $state -PathType Leaf)){return 'port-conflict'}
   $server=ServerIdentity $layout.managed $exe
   if(!(SameServerRecord $server (Get-Content -LiteralPath $state -Raw|ConvertFrom-Json))){return 'port-conflict'}
-  if(($desktop.StartTime -gt (Get-Date).AddSeconds(-4)) -or (LoopbackInUse)){return 'busy'}
+  if($desktop.StartTime -gt (Get-Date).AddSeconds(-4)){return 'busy'}
   $stamp=$server.StartTime.ToFileTimeUtc()
+  # A different IPv4 loopback address reaches the wildcard, not the
+  # specific 127.0.0.1 binding. An IPv6-only socket cannot take over.
+  $alt='http://127.0.0.2:11434'
+  try{
+    $catalog=LocalCatalog $alt
+    if(!$catalog -or (LocalCatalog $endpoint) -cne $catalog){return 'port-conflict'}
+    if(!(ServerIdle $alt) -or !(ServerIdle $endpoint)){return 'busy'}
+  }catch [Net.WebException]{
+    # During GPU discovery the wildcard may listen before it serves HTTP.
+    # Only defer a verified pair; all identity and catalog checks still apply.
+    if($desktop.StartTime -gt (Get-Date).AddSeconds(-90) -and !$desktop.HasExited -and !$server.HasExited){return 'busy'}
+    return 'not-ready'
+  }
+  # Do not hold the inference mutex during probes or the quiet interval.
+  $proxy=LocalProxyPort
+  $pool=DesktopPool $layout $desktop.OwnerApp @(DesktopRows $server.Id $proxy) $proxy
+  if(!$pool){WriteStatus 'desktop-defer-sockets';return 'busy'}
+  if($pool -ne 'empty'){
+    $idle=[WhaleIdleServer]::Activity($server.Id,$stamp)
+    if(!$idle){return 'busy'}
+    Start-Sleep -Milliseconds 4000
+    if([WhaleIdleServer]::Activity($server.Id,$stamp) -ne $idle){WriteStatus 'desktop-defer-activity';return 'busy'}
+  }
   $gate=New-Object Threading.Mutex($false,'Local\WhaleLifeLocalInference')
   $taken=$false
   try{
     try{$taken=$gate.WaitOne(0)}catch [Threading.AbandonedMutexException]{$taken=$true}
     if(!$taken){return 'busy'}
-    # A different IPv4 loopback address reaches the wildcard, not the
-    # specific 127.0.0.1 binding. An IPv6-only socket cannot take over.
-    $alt='http://127.0.0.2:11434'
-    try{
-      $catalog=LocalCatalog $alt
-      if(!$catalog -or (LocalCatalog $endpoint) -cne $catalog){return 'port-conflict'}
-      if(!(ServerIdle $alt) -or !(ServerIdle $endpoint)){return 'busy'}
-    }catch [Net.WebException]{
-      # During GPU discovery the wildcard may listen before it serves HTTP.
-      # Only defer a verified pair; all identity and catalog checks still apply.
-      if($desktop.StartTime -gt (Get-Date).AddSeconds(-90) -and !$desktop.HasExited -and !$server.HasExited){return 'busy'}
-      return 'not-ready'
-    }
     if(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($server.Id) AND Name <> 'conhost.exe'"){return 'busy'}
     if(!(EnabledNow) -or (UpdateActive) -or [Diagnostics.Process]::GetProcessesByName('OllamaSetup').Length){return 'busy'}
     if(!(SameServerRecord $server (Get-Content -LiteralPath $state -Raw|ConvertFrom-Json))){return 'port-conflict'}
-    if(!(CanRelease $layout @(Get-NetTCPConnection -LocalPort 11434 -ErrorAction Stop))){return 'busy'}
-    if($server.HasExited -or $desktop.HasExited -or !(EnabledNow)){return 'busy'}
+    if(!(ServerIdle $alt)){return 'busy'}
+    if($pool -eq 'empty' -and !(ServerIdle $endpoint)){return 'busy'}
+    if($server.HasExited -or $desktop.HasExited -or $desktop.OwnerApp.HasExited -or !(EnabledNow)){return 'busy'}
+    $final=DesktopPool $layout $desktop.OwnerApp @(DesktopRows $server.Id $proxy) $proxy
+    if(!$final -or $pool -cne $final -or !(DesktopOverlap)){WriteStatus 'desktop-defer-changed';return 'busy'}
+    if($pool -ne 'empty' -and [WhaleIdleServer]::Activity($server.Id,$stamp) -ne $idle){WriteStatus 'desktop-defer-late-activity';return 'busy'}
     if(![WhaleIdleServer]::Stop($server.Id,$stamp)){return 'handoff-failed'}
+    $gate.ReleaseMutex()
+    $taken=$false
+    if($pool -ne 'empty'){WriteStatus 'desktop-idle-pool'}
     WriteStatus 'desktop-handoff'
     for($i=0;$i -lt 8;$i++){
       Start-Sleep -Milliseconds 250
       $current=ServiceState
       if($current -eq 'down'){return 'down'}
-      $after=DesktopLayout @(Get-NetTCPConnection -State Listen -LocalPort 11434 -ErrorAction SilentlyContinue)
+      $after=DesktopLayout @(DesktopRows|Where-Object {$_.LocalPort -eq 11434 -and $_.State -eq 'Listen'})
       if($after -and !$after.managed -and $after.desktop -eq $desktop.Id -and !$desktop.HasExited){
         if((LocalCatalog $endpoint) -ceq $catalog){return 'healthy'}
         return 'not-ready'
@@ -509,7 +662,8 @@ function ServiceState {
   $sockets=@([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object Port -eq 11434)
   if(!$sockets.Count){return 'down'}
   if($sockets.Count -ne 1 -or $sockets[0].Address.ToString() -ne '127.0.0.1'){return 'port-conflict'}
-  $listener=@(Get-NetTCPConnection -State Listen -LocalPort 11434 -ErrorAction Stop)
+  InitializeStop
+  $listener=@(DesktopRows|Where-Object {$_.LocalPort -eq 11434 -and $_.State -eq 'Listen'})
   if($listener.Count -ne 1){return 'port-conflict'}
   $owner=Get-Process -Id $listener[0].OwningProcess -ErrorAction Stop
   if($owner.Name -ne 'ollama'){return 'port-conflict'}
@@ -531,7 +685,29 @@ function ServiceState {
     return 'healthy'
   }catch{return 'not-ready'}
 }
-function CheckService {
+# Reuse a recently observed single CUDA backend for this process only.
+# An app/driver update, an explicit user preference or missing evidence
+# leaves Ollama's normal discovery in charge.
+function KnownBackend {
+  if($env:OLLAMA_LLM_LIBRARY -or $env:CUDA_VISIBLE_DEVICES -or $env:OLLAMA_VULKAN -or
+     $env:GGML_VK_VISIBLE_DEVICES -or $env:ROCR_VISIBLE_DEVICES -or $env:HIP_VISIBLE_DEVICES){return}
+  try{
+    $log=Join-Path $env:LOCALAPPDATA 'Ollama\server.log'
+    $lines=@(Get-Content -LiteralPath $log -TotalCount 80 -ErrorAction Stop)
+    $gpu=@($lines -match 'msg="inference compute"')
+    if($gpu.Count -ne 1 -or $gpu[0] -notmatch '^time=(\S+) .*library=CUDA .*libdirs=ollama,cuda_v12( |$)'){return}
+    $seen=([datetimeoffset]$Matches[1]).UtcDateTime
+    if($seen -gt [datetime]::UtcNow -or $seen -lt [datetime]::UtcNow.AddDays(-3)){return}
+    $dll=Join-Path (Split-Path $exe) 'lib\ollama\cuda_v12\ggml-cuda.dll'
+    $driver=Join-Path $env:SystemRoot 'System32\nvcuda.dll'
+    foreach($path in $exe,$dll,$driver){
+      $item=Get-Item -LiteralPath $path -ErrorAction Stop
+      if(!$item.Length -or $item.LastWriteTimeUtc -gt $seen -or $item.CreationTimeUtc -gt $seen){return}
+    }
+    return 'cuda_v12'
+  }catch{return}
+}
+function CheckService($standard=$false){
   if(!(EnabledNow)){return 'off'}
   EnsureObserver
   if(UpdateActive){return 'busy'}
@@ -565,7 +741,10 @@ function CheckService {
   $oldHost=$env:OLLAMA_HOST
   $oldCloud=$env:OLLAMA_NO_CLOUD
   $oldContext=$env:OLLAMA_CONTEXT_LENGTH
+  $oldLibrary=$env:OLLAMA_LLM_LIBRARY
+  $fast=if(!$standard){KnownBackend}
   try{
+  if($fast){$env:OLLAMA_LLM_LIBRARY=$fast}
   $env:OLLAMA_HOST='127.0.0.1:11434'
   $env:OLLAMA_NO_CLOUD='1'
   $env:OLLAMA_CONTEXT_LENGTH='4096'
@@ -574,7 +753,9 @@ function CheckService {
     $env:OLLAMA_HOST=$oldHost
     $env:OLLAMA_NO_CLOUD=$oldCloud
     $env:OLLAMA_CONTEXT_LENGTH=$oldContext
+    if($fast){$env:OLLAMA_LLM_LIBRARY=$oldLibrary}
   }
+  if($fast){WriteStatus ("managed-backend-"+$fast)}
   $record.pid=$child.Id
   $record.started=$child.StartTime.ToUniversalTime().ToString('o')
   $record|ConvertTo-Json -Compress|Set-Content -LiteralPath $state -Encoding ASCII
@@ -583,6 +764,10 @@ function CheckService {
     $status=ServiceState
     if($status -eq 'healthy'){return 'started'}
     if($child.HasExited -or $status -in 'model-missing','port-conflict'){break}
+  }
+  if($fast -and $child.HasExited -and $status -eq 'down'){
+    WriteStatus 'managed-backend-retry-default'
+    return CheckService $true
   }
   return "startup-$status"
 }

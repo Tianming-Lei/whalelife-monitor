@@ -12,7 +12,7 @@ if(!$ScriptPath){
 $tokens=$null;$errors=$null
 $tree=[Management.Automation.Language.Parser]::ParseFile($ScriptPath,[ref]$tokens,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
-$definitions=@('DesktopLayout','SameServerRecord','LocalCatalog','ServerIdle','CanRelease','DesktopDelay')
+$definitions=@('DesktopLayout','SameServerRecord','LocalCatalog','ServerIdle','CanRelease','DesktopDelay','DesktopPool')
 foreach($fn in $definitions){
   $part=$tree.Find({param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $fn},$true)
   if(!$part){throw $fn}
@@ -102,5 +102,92 @@ $mode='loaded'
 Assert-Case ((& $probe) -eq 'busy') 'old service still in use'
 $mode='same'
 Assert-Case ((& $probe) -eq 'ready') 'matching idle servers'
+
+
+# Synthetic connection and catalog checks. No live network or process access.
+& {
+$born=(Get-Date).AddSeconds(-23)
+$app=[pscustomobject]@{Id=81;HasExited=$false;StartTime=$born}
+function Row($pidToUse,$addr,$lp,$rp,$connstate='Listen',$offset=2){
+  [pscustomobject]@{OwningProcess=$pidToUse;LocalAddress=$addr;LocalPort=$lp;RemotePort=$rp;RemoteAddress='127.0.0.1';State=$connstate;CreationTime=$born.AddSeconds($offset)}
+}
+$listen=@((Row 82 '::' 11434 0),(Row 83 '127.0.0.1' 11434 0))
+$layout=DesktopLayout $listen
+$one=@((Row 83 '127.0.0.1' 11434 62000 'Established'),(Row 81 '127.0.0.1' 62000 11434 'Established'))
+$two=@((Row 83 '127.0.0.1' 11434 62001 'Established'),(Row 81 '127.0.0.1' 62001 11434 'Established'))
+$third=@((Row 83 '127.0.0.1' 11434 62002 'Established'),(Row 81 '127.0.0.1' 62002 11434 'Established'))
+function Fingerprint($rows){DesktopPool $layout $app ($listen+$rows)}
+Assert-Case ((Fingerprint @()) -eq 'empty') 'clear'
+Assert-Case ((Fingerprint $one) -match '^62000@') 'sole startup pair'
+Assert-Case ((Fingerprint ($one+$two)) -match '^62000@.*,62001@') 'two startup pairs'
+Assert-Case (!(Fingerprint ($one+$two+$third))) 'three'
+Assert-Case (!(Fingerprint @($one[0]))) 'orphan'
+Assert-Case (!(Fingerprint ($one+$one[1]))) 'ambiguous'
+Assert-Case (!(Fingerprint ($one+(Row 83 '127.0.0.1' 53456 443 'Established')))) 'outbound'
+Assert-Case (!(Fingerprint @($one[0],(Row 99 '127.0.0.1' 62000 11434 'Established')))) 'other client'
+Assert-Case (!(Fingerprint @($one[0],(Row 81 '127.0.0.1' 62000 11434 'Established' 11)))) 'late'
+Assert-Case (!(Fingerprint @($one[0],(Row 81 '127.0.0.1' 62000 11434 'Established' -1)))) 'pre-existing'
+Assert-Case (!(Fingerprint @($one[0],(Row 81 '127.0.0.1' 62000 11434 'SynSent')))) 'connecting'
+Assert-Case (!(Fingerprint @($one[0],(Row 81 '127.0.0.2' 62000 11434 'Established')))) 'address'
+Assert-Case (!(DesktopPool $layout $app (@($listen[1])+$one))) 'lost desktop server'
+Assert-Case (!(DesktopPool $layout $app ($listen+$one+(Row 99 '::1' 11434 0)))) 'unknown listener'
+$pr=Row 106 '127.0.0.1' 31000 0 'Listen' -25
+$cx=Row 83 '127.0.0.1' 45111 31000 'Established'
+$base=$listen+$one+$two+$pr
+Assert-Case ((DesktopPool $layout $app ($base+$cx) 31000) -match 'proxy@45111@') 'simultaneous local proxy'
+Assert-Case (!(DesktopPool $layout $app ($base+$cx) 31001)) 'wrong proxy'
+Assert-Case (!(DesktopPool $layout $app ($base+$cx))) 'proxy not set'
+Assert-Case (!(DesktopPool $layout $app ($base+$cx+$cx) 31000)) 'additional outbound'
+Assert-Case (!(DesktopPool $layout $app ($listen+$one+$two+$cx) 31000)) 'missing proxy'
+Assert-Case (!(DesktopPool $layout $app ($listen+$one+$pr+$cx) 31000)) 'single pair and outbound'
+$cx.CreationTime=$born.AddSeconds(3)
+Assert-Case (!(DesktopPool $layout $app ($base+$cx) 31000)) 'late outgoing'
+$app.HasExited=$true
+Assert-Case (!(Fingerprint $one)) 'closed desktop'
+$app.HasExited=$false
+$one[0].CreationTime=$null
+Assert-Case (!(Fingerprint $one)) 'missing time'
+function ReadApi($kind,$url){
+ if($kind -eq 'version'){return @{version='test'}}
+ return @{models=@([pscustomobject]@{name='qwen3.5:4b';digest='a'*64},[pscustomobject]@{name='bad';digest=''})}
+}
+Assert-Case (!(LocalCatalog 'test')) 'incomplete second model'
+}
+# Use in-memory observations and file metadata, independent of the host GPU.
+& {
+  $part=$tree.Find({param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'KnownBackend'},$true)
+  if(!$part){throw 'KnownBackend missing'}
+  $envMock=@{LOCALAPPDATA=$PSScriptRoot;SystemRoot=$PSScriptRoot}
+  $exe=Join-Path $PSScriptRoot 'ollama.exe'
+  $code=$part.Extent.Text.Replace('$env:','$envMock.')
+  . ([scriptblock]::Create($code))
+  function Get-Content {return $lines}
+  function Get-Item {if($absent){throw 'missing'};return $fileInfo}
+  function GpuLine($at){'time='+$at.ToString('o')+' level=INFO msg="inference compute" library=CUDA name=CUDA0 libdirs=ollama,cuda_v12 driver=12'}
+  $now=[datetime]::UtcNow
+  $fileInfo=@{Length=1;LastWriteTimeUtc=$now.AddDays(-5);CreationTimeUtc=$now.AddDays(-5)}
+  $absent=$false
+  $gpuLine=GpuLine $now.AddMinutes(-5)
+  $lines=@($gpuLine)
+  Assert-Case ((KnownBackend) -eq 'cuda_v12') 'known recent CUDA backend'
+  $envMock.OLLAMA_LLM_LIBRARY='cpu'
+  Assert-Case (!(KnownBackend)) 'explicit library preference'
+  $envMock.Remove('OLLAMA_LLM_LIBRARY')
+  $envMock.CUDA_VISIBLE_DEVICES='0'
+  Assert-Case (!(KnownBackend)) 'explicit device selection'
+  $envMock.Remove('CUDA_VISIBLE_DEVICES')
+  $lines=@($gpuLine,$gpuLine)
+  Assert-Case (!(KnownBackend)) 'ambiguous GPUs'
+  $lines=@(GpuLine $now.AddDays(-4))
+  Assert-Case (!(KnownBackend)) 'stale observation'
+  $lines=@($gpuLine.Replace('cuda_v12','cuda_v13'))
+  Assert-Case (!(KnownBackend)) 'unverified library'
+  $lines=@($gpuLine)
+  $fileInfo.LastWriteTimeUtc=$now
+  Assert-Case (!(KnownBackend)) 'newer binary'
+  $absent=$true
+  Assert-Case (!(KnownBackend)) 'missing files'
+}
+
 
 Write-Output "$cases desktop sharing checks passed"
