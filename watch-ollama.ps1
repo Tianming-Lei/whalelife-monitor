@@ -273,6 +273,29 @@ function StopIdleServer {
     $gate.Dispose()
   }
 }
+# Passive check only. Never use the socket snapshot as permission to stop.
+function DesktopOverlap {
+  $local=$false
+  $wide=$false
+  foreach($ep in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()){
+    if($ep.Port -ne 11434){continue}
+    if($ep.Address.ToString() -eq '127.0.0.1'){$local=$true}
+    if($ep.Address.ToString() -in '::','0.0.0.0'){$wide=$true}
+  }
+  return $local -and $wide
+}
+function LoopbackInUse {
+  foreach($pair in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpConnections()){
+    if($pair.LocalEndPoint.Port -eq 11434 -and $pair.LocalEndPoint.Address.ToString() -eq '127.0.0.1' -and
+       $pair.State.ToString() -notin 'TimeWait','Closed','Bound'){return $true}
+  }
+  return $false
+}
+function DesktopDelay($status,$attempts,$open,$remaining){
+  if($open -and $remaining -gt 0 -and $status -in 'busy','not-ready'){return 5}
+  if($attempts -lt 3 -and $status -in 'busy','not-ready','port-conflict'){return 10}
+  return 0
+}
 function ObserveUpdates {
   $single=New-Object Threading.Mutex($false,$observerName)
   $heldObserver=$false
@@ -283,6 +306,8 @@ function ObserveUpdates {
     $pending=$false
     $last=''
     $desktopKey=''
+    $desktopUntil=[datetime]::MinValue
+    $waitingForClients=$false
     $recheckAt=[datetime]::MaxValue
     $desktopChecks=0
     while((EnabledNow) -and [IO.File]::GetLastWriteTimeUtc($self) -eq $revision){
@@ -323,13 +348,28 @@ function ObserveUpdates {
         if($key -ne $desktopKey){
           $desktopKey=$key
           $desktopChecks=0
+          $waitingForClients=$false
+          $desktopUntil=[datetime]::UtcNow.AddSeconds(210)
           $recheckAt=[datetime]::UtcNow.AddSeconds($(if($key){5}else{1}))
         }elseif([datetime]::UtcNow -ge $recheckAt -and (EnabledNow) -and [IO.File]::GetLastWriteTimeUtc($self) -eq $revision){
-          $recheckAt=[datetime]::MaxValue
-          $answer=& $self -Action Check
-          $desktopChecks++
-          if($desktopChecks -lt 3 -and $answer -in 'busy','not-ready','port-conflict'){
-            $recheckAt=[datetime]::UtcNow.AddSeconds(10)
+          # The desktop opens pooled connections to the managed listener
+          # before its own server is ready. Wait for those to drain naturally.
+          # No inference mutex is held while polling these local snapshots.
+          $defer=$false
+          if($key -and [datetime]::UtcNow -lt $desktopUntil){
+            try{$defer=(DesktopOverlap) -and (LoopbackInUse)}catch{$defer=$false}
+          }
+          if($defer){
+            if(!$waitingForClients){WriteStatus 'desktop-wait-clients';$waitingForClients=$true}
+            $recheckAt=[datetime]::UtcNow.AddSeconds(2)
+          }else{
+            $waitingForClients=$false
+            $recheckAt=[datetime]::MaxValue
+            $answer=& $self -Action Check
+            $desktopChecks++
+            $remaining=($desktopUntil-[datetime]::UtcNow).TotalSeconds
+            $delay=DesktopDelay $answer $desktopChecks ([bool]$key) $remaining
+            if($delay){$recheckAt=[datetime]::UtcNow.AddSeconds($delay)}
           }
         }
       }
@@ -421,7 +461,7 @@ function ResolveDesktop {
   if(!(Test-Path -LiteralPath $state -PathType Leaf)){return 'port-conflict'}
   $server=ServerIdentity $layout.managed $exe
   if(!(SameServerRecord $server (Get-Content -LiteralPath $state -Raw|ConvertFrom-Json))){return 'port-conflict'}
-  if($desktop.StartTime -gt (Get-Date).AddSeconds(-4)){return 'busy'}
+  if(($desktop.StartTime -gt (Get-Date).AddSeconds(-4)) -or (LoopbackInUse)){return 'busy'}
   $stamp=$server.StartTime.ToFileTimeUtc()
   $gate=New-Object Threading.Mutex($false,'Local\WhaleLifeLocalInference')
   $taken=$false
@@ -431,9 +471,16 @@ function ResolveDesktop {
     # A different IPv4 loopback address reaches the wildcard, not the
     # specific 127.0.0.1 binding. An IPv6-only socket cannot take over.
     $alt='http://127.0.0.2:11434'
-    $catalog=LocalCatalog $alt
-    if(!$catalog -or (LocalCatalog $endpoint) -cne $catalog){return 'port-conflict'}
-    if(!(ServerIdle $alt) -or !(ServerIdle $endpoint)){return 'busy'}
+    try{
+      $catalog=LocalCatalog $alt
+      if(!$catalog -or (LocalCatalog $endpoint) -cne $catalog){return 'port-conflict'}
+      if(!(ServerIdle $alt) -or !(ServerIdle $endpoint)){return 'busy'}
+    }catch [Net.WebException]{
+      # During GPU discovery the wildcard may listen before it serves HTTP.
+      # Only defer a verified pair; all identity and catalog checks still apply.
+      if($desktop.StartTime -gt (Get-Date).AddSeconds(-90) -and !$desktop.HasExited -and !$server.HasExited){return 'busy'}
+      return 'not-ready'
+    }
     if(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($server.Id) AND Name <> 'conhost.exe'"){return 'busy'}
     if(!(EnabledNow) -or (UpdateActive) -or [Diagnostics.Process]::GetProcessesByName('OllamaSetup').Length){return 'busy'}
     if(!(SameServerRecord $server (Get-Content -LiteralPath $state -Raw|ConvertFrom-Json))){return 'port-conflict'}
@@ -492,6 +539,7 @@ function CheckService {
   if($status -eq 'not-ready'){Start-Sleep 2;$status=ServiceState}
   if($status -eq 'port-conflict'){
     try{$status=ResolveDesktop}
+    catch [Net.WebException]{return 'not-ready'}
     catch{
       WriteStatus ('desktop-check-error-'+$_.InvocationInfo.ScriptLineNumber)
       return 'port-conflict'
