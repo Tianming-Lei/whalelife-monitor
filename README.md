@@ -1,5 +1,9 @@
 # WhaleLife 启停与状态监控
 
+## 2026.12.27.2 八模块合集更新
+
+[下载八模块合集](https://github.com/Tianming-Lei/whalelife-monitor/raw/zip/dist-whalelife-suite.zip)。图库批处理保留已有描述，按内容找图可同时搜索图片和表情。独立守护包仍为 2026.12.26.8。
+
 ## 2026.12.27.1 八模块合集更新
 
 [下载八模块合集](https://github.com/Tianming-Lei/whalelife-monitor/raw/zip/dist-whalelife-suite.zip)。本次更新图库原图查看、临时图片复查和 QQ 收图提示。独立守护包保持 2026.12.26.8。
