@@ -1,5 +1,9 @@
 # WhaleLife 启停与状态监控
 
+## 2026.12.27.9 八模块合集更新
+
+[下载八模块合集](https://github.com/Tianming-Lei/whalelife-monitor/raw/zip/dist-whalelife-suite.zip)。新增可选的 Edge 晓晓优先和本机 Breeze 接管。独立守护包不变。
+
 ## 2026.12.27.8 八模块合集更新
 
 [下载八模块合集](https://github.com/Tianming-Lei/whalelife-monitor/raw/zip/dist-whalelife-suite.zip)。QQ 私聊支持指定语音直发并核对送达回执，独立守护包不变。
