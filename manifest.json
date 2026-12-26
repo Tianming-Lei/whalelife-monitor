@@ -1,6 +1,6 @@
 {
   "module": "whalelife-monitor",
-  "version": "2026.12.26.7",
+  "version": "2026.12.26.8",
   "files": [
     {
       "source": "install-watch-task.ps1",
@@ -178,10 +178,11 @@
       "source": "remove-watch.ps1",
       "path": "remove-watch.ps1",
       "accept": [
+        "90471f161ae26bb5f0f34ce3d26aa5cd2f59e587c929bd4a21b0a6712938a4d8",
+        "401583aaa6b755eedb9b79cdc50bf5913284a0f10fd3694b6a3e9d5f99265bc3",
         "0105d9e3aec0b322b1001de84c20bb557099cc26ca4ce1f5593d47aaecd543e9",
         "04b77f52a862ba76c2d7ffa04223ef7f70f908c6666e9a604e8d64a2a2c6570b",
         "2710e86003184074e3c2bdb7d16bad2ac785539f4bdc2d448d25a116d54e3471",
-        "401583aaa6b755eedb9b79cdc50bf5913284a0f10fd3694b6a3e9d5f99265bc3",
         "551bb1318cbceed640b2602efce8326dce232df6f58ee61b4bfa1257c37ccafb",
         "7559b9e5dac437082e6f4dcb8724faa9d0b6ab5beb8fd4945e1bbc969e44ff94",
         "ae983d788803e8e6a063a6af06cb45fa340d1b7b3e97907b713d360cd38196a4",
@@ -192,7 +193,7 @@
         "dbc990ee6577d3eac46b4b4d4f20fbdbbcae9ec6eb14c123bed838e520b82e6f"
       ],
       "create": true,
-      "sha256": "401583aaa6b755eedb9b79cdc50bf5913284a0f10fd3694b6a3e9d5f99265bc3"
+      "sha256": "90471f161ae26bb5f0f34ce3d26aa5cd2f59e587c929bd4a21b0a6712938a4d8"
     },
     {
       "source": "卸载鲸鱼守护.bat",
@@ -236,6 +237,7 @@
       "source": "watch-ollama.ps1",
       "path": "watch-ollama.ps1",
       "accept": [
+        "e18976dfecdb9b50fd20429e829f8e1b7b3aa7eb3fd8b15ba7ecd82baef5c979",
         "0bbb918a58fe39786b40a0831398cb18097a5ad241648496e64c6915caf4b25a",
         "3f285d88cd259dc8337c1563eaaebf90e4c8496f173509445e00700df9a25989",
         "ee802fb76e04d7afcd670cce3e089191bd61a12641f581fe7c77b4e78d061c96",
@@ -246,7 +248,7 @@
         "6c75614bbdfc6d1d13d0201911c432574c400c5ce7d56075b3d59f975035be52"
       ],
       "create": true,
-      "sha256": "0bbb918a58fe39786b40a0831398cb18097a5ad241648496e64c6915caf4b25a"
+      "sha256": "e18976dfecdb9b50fd20429e829f8e1b7b3aa7eb3fd8b15ba7ecd82baef5c979"
     }
   ]
 }

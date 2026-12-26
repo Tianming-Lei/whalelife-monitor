@@ -21,6 +21,77 @@ if(!(Test-Path -LiteralPath $exe -PathType Leaf)){
 }
 $state=Join-Path $logs 'ollama-watch.json'
 $endpoint='http://127.0.0.1:11434'
+# A state record is only a hint. Process path, identity, timestamps, and
+# current socket ownership are always checked separately before a release.
+function ReadOllamaRecord($file){
+  if(![IO.File]::Exists($file)){return}
+  $f=Get-Item -LiteralPath $file -ErrorAction Stop
+  if($f.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Linked state path'}
+  if(!$f.Length -or $f.Length -gt 65536){return}
+  $raw=[IO.File]::ReadAllText($file)
+  if($raw.Trim() -notmatch '^\{'){return}
+  try{
+    $r=$raw|ConvertFrom-Json -ErrorAction Stop
+    if($r.attempts -isnot [array] -or $r.attempts.Count -gt 6){return}
+    foreach($a in $r.attempts){
+      if(($a -isnot [long] -and $a -isnot [int]) -or $a -lt 0){return}
+    }
+    if($null -ne $r.pid -or $null -ne $r.started){
+      if(($r.pid -isnot [long] -and $r.pid -isnot [int]) -or $r.pid -le 0 -or $r.pid -gt [int]::MaxValue -or !$r.started){return}
+      if($r.started -isnot [datetime] -and ($r.started -isnot [string] -or $r.started -notmatch '^\d{4}-\d\d-\d\dT.*Z$')){return}
+      $r.started=([datetimeoffset]$r.started).UtcDateTime.ToString('o')
+    }
+    return $r
+  }catch{return}
+}
+function WriteOllamaFile($path,$json){
+  $tmp=$path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+  $prev=$tmp+'.old'
+  try{
+    $bytes=[Text.Encoding]::UTF8.GetBytes($json)
+    $stream=[IO.File]::Open($tmp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try{$stream.Write($bytes,0,$bytes.Length);$stream.Flush($true)}finally{$stream.Dispose()}
+    if(!(ReadOllamaRecord $tmp)){throw 'Invalid state data'}
+    if([IO.File]::Exists($path)){
+      if([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint){throw 'Linked state path'}
+      [IO.File]::Replace($tmp,$path,$prev)
+      [IO.File]::Delete($prev)
+    }else{[IO.File]::Move($tmp,$path)}
+  }finally{if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
+}
+function SaveOllamaRecord($record){
+  $json=ConvertTo-Json -InputObject $record -Compress -Depth 4
+  WriteOllamaFile $state $json
+  WriteOllamaFile ($state+'.lastgood') $json
+}
+# Run under the same mutex used for starting a managed server. Never
+# manufacture a PID or treat an unreadable record as authority to stop.
+function RepairOllamaRecord {
+  $mirror=$state+'.lastgood'
+  if(![IO.File]::Exists($state) -and ![IO.File]::Exists($mirror)){return}
+  $primary=ReadOllamaRecord $state
+  $copy=ReadOllamaRecord $mirror
+  if($primary){
+    if(!$copy -or [IO.File]::ReadAllText($state) -cne [IO.File]::ReadAllText($mirror)){
+      WriteOllamaFile $mirror ([IO.File]::ReadAllText($state))
+    }
+    return
+  }
+  if([IO.File]::Exists($state)){
+    $bad=$state+'.invalid'
+    if(![IO.File]::Exists($bad)){[IO.File]::Copy($state,$bad,$false)}
+  }
+  if($copy){
+    WriteOllamaFile $state ([IO.File]::ReadAllText($mirror))
+    WriteStatus 'state-recovered'
+  }else{
+    # With no valid history allow one recovery attempt during this hour.
+    $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    SaveOllamaRecord @{attempts=(@($now)*5)}
+    WriteStatus 'state-reset-limited'
+  }
+}
+
 function EnabledNow {
   (Test-Path -LiteralPath $enabled -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $logs 'whale-watch.enabled') -PathType Leaf)
 }
@@ -93,7 +164,7 @@ function WatchFinishedWizard {
   $sig=Get-AuthenticodeSignature -LiteralPath $w.path
   if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Ollama Inc.'){return}
   if((ServiceState) -ne 'healthy' -or !(EnabledNow)){return}
-  $record=Get-Content -LiteralPath $state -Raw|ConvertFrom-Json
+  $record=ReadOllamaRecord $state
   if($record.pid -ne $w.serviceId -or (Get-NetTCPConnection -LocalPort 11434 -State Listen).OwningProcess -ne $record.pid -or
      (Get-Process -Id $record.pid).StartTime.ToFileTimeUtc() -ne $w.serviceStamp){return}
   $tmp.Refresh()
@@ -115,7 +186,7 @@ function CheckFailedLaunch($proc,$wizard,$launcher,$wizardPath){
   if($cert.Status -ne 'Valid' -or $cert.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Ollama Inc.'){return}
   if([WhaleIdleServer]::Image($app.Id) -ne $guiPath -or !(EnabledNow)){return}
   if((ServiceState) -ne 'healthy'){return}
-  $record=Get-Content -LiteralPath $state -Raw|ConvertFrom-Json
+  $record=ReadOllamaRecord $state
   $owner=Get-NetTCPConnection -LocalPort 11434 -State Listen
   if($owner.OwningProcess -ne $record.pid -or (Get-Process -Id $record.pid).StartTime.ToFileTimeUtc() -ne ([datetimeoffset]$record.started).UtcDateTime.ToFileTimeUtc()){return}
   if(OtherClient $app.Id $record.pid){return}
@@ -144,7 +215,7 @@ function ManualSetup($p,$checkRetry=$false) {
     if([IO.Path]::GetFullPath([IO.Path]::GetDirectoryName($dir)) -eq $temp -and [IO.Path]::GetFileName($dir) -match '^is-[a-z0-9]+\.tmp$'){
       # A replacement already launched by the guard belongs to the new generation.
       if(!$checkRetry -and (Test-Path -LiteralPath $state)){
-        $saved=Get-Content -LiteralPath $state -Raw | ConvertFrom-Json
+        $saved=ReadOllamaRecord $state
         if($saved.started -and ([datetimeoffset]$saved.started).UtcDateTime -gt $p.StartTime.ToUniversalTime()){return $false}
       }
       # Inno waits for the post-install desktop process. File replacement is over.
@@ -236,7 +307,7 @@ public static class WhaleIdleServer {
     Buffer.BlockCopy(a,pos,value,0,value.Length);
     return new System.Net.IPAddress(value).ToString();
   }
-  public static SocketRow[] Sockets(int managed,int proxy) {
+  public static SocketRow[] Sockets(int managed) {
     if(IntPtr.Size!=8) throw new PlatformNotSupportedException();
     var list=new System.Collections.Generic.List<SocketRow>();
     foreach(bool v6 in new bool[]{false,true}) {
@@ -257,8 +328,7 @@ public static class WhaleIdleServer {
         int state=BitConverter.ToInt32(b,off+(v6?48:0));
         int pid=BitConverter.ToInt32(b,off+(v6?52:20));
         int lp=Port(b,off+(v6?20:8)),rp=Port(b,off+(v6?44:16));
-        if(lp!=11434 && rp!=11434 && (managed==0 || pid!=managed) &&
-           (proxy==0 || lp!=proxy || state!=2)) continue;
+        if(lp!=11434 && rp!=11434 && (managed==0 || pid!=managed)) continue;
         if(state==1 || state==11) continue;
         if(state<2 || state>12 || lp==0) throw new InvalidOperationException();
         var row=new SocketRow();
@@ -282,19 +352,6 @@ public static class WhaleIdleServer {
       return QueryFullProcessImageName(h,0,path,ref n) ? path.ToString() : null;
     } finally { CloseHandle(h); }
   }
-  [DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr h,[Out] ulong[] counts);
-  public static string Activity(int pid,long stamp) {
-    IntPtr h=OpenProcess(0x1000,false,pid);
-    if(h==IntPtr.Zero) return null;
-    try {
-      long started,e,k,u;
-      var c=new ulong[6];
-      if(!GetProcessTimes(h,out started,out e,out k,out u) || started!=stamp || !GetProcessIoCounters(h,c)) return null;
-      // Include all byte counters. The OS also reports zero-byte internal
-      // control operations on idle sockets, independent of client activity.
-      return string.Join("/",c[0],c[1],c[3],c[4],c[5]);
-    } finally { CloseHandle(h); }
-  }
   public static bool Stop(int pid,long stamp) {
     IntPtr h=OpenProcess(0x1001,false,pid);
     if(h==IntPtr.Zero) return false;
@@ -308,7 +365,7 @@ public static class WhaleIdleServer {
 }
 function StopIdleServer {
   if(!(Test-Path -LiteralPath $state)){return 'unmanaged'}
-  $record=Get-Content -LiteralPath $state -Raw|ConvertFrom-Json
+  $record=ReadOllamaRecord $state
   if(!$record.pid -or !$record.started){return 'unmanaged'}
   $stamp=([datetimeoffset]$record.started).UtcDateTime.ToFileTimeUtc()
   $server=Get-Process -Id $record.pid -ErrorAction SilentlyContinue
@@ -322,15 +379,17 @@ function StopIdleServer {
     InitializeStop
     if([WhaleIdleServer]::Image($server.Id) -ne $exe){return 'unmanaged'}
     if((ServiceState) -ne 'healthy'){return 'unverified'}
-    $models=ReadApi 'ps'
-    if($null -eq $models.models -or @($models.models).Count){return 'in-use'}
-    if(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($server.Id) AND Name <> 'conhost.exe'"){return 'in-use'}
-    $tcp=@(Get-NetTCPConnection -LocalPort 11434)
-    $listen=@($tcp|Where-Object State -eq Listen)
-    if($listen.Count -ne 1 -or $listen[0].OwningProcess -ne $server.Id -or $listen[0].LocalAddress -ne '127.0.0.1'){return 'unmanaged'}
-    if($tcp|Where-Object State -in Established,SynReceived,CloseWait){return 'in-use'}
+    if(!(ServerIdle $endpoint)){return 'in-use'}
+    $children=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($server.Id) AND Name <> 'conhost.exe'" -ErrorAction Stop)
+    if(HasDesktopChild $server $children){return 'in-use'}
     if(!(EnabledNow) -or !(UpdateActive)){return 'cancelled'}
     if(!$script:setupStarted -or $server.StartTime -ge $script:setupStarted){return "newer-service"}
+    if(!(SameServerRecord $server (ReadOllamaRecord $state))){return 'unmanaged'}
+    if(!(ServerIdle $endpoint) -or !(EnabledNow) -or $server.HasExited){return 'in-use'}
+    $rows=@(DesktopRows $server.Id)
+    $listen=@($rows|Where-Object {$_.LocalPort -eq 11434 -and $_.State -eq 'Listen'})
+    if($listen.Count -ne 1 -or $listen[0].OwningProcess -ne $server.Id -or $listen[0].LocalAddress -ne '127.0.0.1'){return 'unmanaged'}
+    if(InFlight $server.Id $rows){return 'in-use'}
     if([WhaleIdleServer]::Stop($server.Id,$stamp)){return 'stopped'}
     return 'stop-failed'
   }finally{
@@ -360,6 +419,36 @@ function DesktopDelay($status,$attempts,$open,$remaining){
   if($open -and $remaining -gt 0 -and $status -in 'busy','not-ready'){return 5}
   if($attempts -lt 3 -and $status -in 'busy','not-ready','port-conflict'){return 10}
   return 0
+}
+# This log hint may advance a health check only. It is never permission to
+# release a process. Only trust a discovery record after this app opened.
+function ProbeEvidence($lines,$since,$now){
+  try{
+    $listen=$null
+    foreach($row in $lines){
+      if($row -match '^time=(\S+) .*msg="Listening on (\[::\]|0\.0\.0\.0):11434 '){
+        $listen=([datetimeoffset]$Matches[1]).UtcDateTime
+      }
+      if($listen -and $listen -ge $since -and $row -match '^time=(\S+) .*msg="inference compute" .*library=CUDA .*libdirs=ollama,cuda_v12( |$)'){
+        $seen=([datetimeoffset]$Matches[1]).UtcDateTime
+        return $seen -ge $listen -and $seen -le $now
+      }
+    }
+  }catch{return $false}
+  return $false
+}
+function DesktopProbeDone($key){
+  if($key -notmatch '^\d+$'){return $false}
+  $appProc=$null
+  try{
+    $appProc=[Diagnostics.Process]::GetProcessById([int]$key)
+    if($appProc.ProcessName -ne 'ollama app'){return $false}
+    $since=$appProc.StartTime.ToUniversalTime()
+    $log=Join-Path $env:LOCALAPPDATA 'Ollama\server.log'
+    $lines=Get-Content -LiteralPath $log -TotalCount 48 -ErrorAction Stop
+    return (ProbeEvidence $lines $since ([datetime]::UtcNow)) -and !$appProc.HasExited
+  }catch{return $false}finally{if($appProc){$appProc.Dispose()}}
+  return $false
 }
 function ObserveUpdates {
   $single=New-Object Threading.Mutex($false,$observerName)
@@ -418,10 +507,9 @@ function ObserveUpdates {
           $recheckAt=[datetime]::UtcNow.AddSeconds($(if($key){5}else{0}))
         }
         if([datetime]::UtcNow -ge $recheckAt -and (EnabledNow) -and [IO.File]::GetLastWriteTimeUtc($self) -eq $revision){
-          # Give the new server time to probe hardware. Afterwards Check
-          # verifies both processes, catalogs and any desktop startup sockets.
+          # Avoid expensive probes while an existing client still holds a connection.
           $defer=$false
-          if($key -and ($desktopUntil-[datetime]::UtcNow).TotalSeconds -gt 198){
+          if($key -and [datetime]::UtcNow -lt $desktopUntil){
             try{$defer=(DesktopOverlap) -and (LoopbackInUse)}catch{$defer=$false}
           }
           if($defer){
@@ -434,6 +522,10 @@ function ObserveUpdates {
             $desktopChecks++
             $remaining=($desktopUntil-[datetime]::UtcNow).TotalSeconds
             $delay=DesktopDelay $answer $desktopChecks ([bool]$key) $remaining
+            # One earlier retry for a verified warm desktop. Each attempt
+            # repeats every identity, catalog and connection check.
+            if($key -and $desktopChecks -eq 1 -and $answer -eq 'busy' -and
+               $remaining -gt 175 -and (DesktopProbeDone $key)){$delay=1}
             # The UI can exit just before its server drops the listener.
             if(!$key -and $desktopChecks -eq 1 -and $answer -eq 'healthy'){$delay=2}
             if($delay){$recheckAt=[datetime]::UtcNow.AddSeconds($delay)}
@@ -515,22 +607,15 @@ function LocalCatalog($url){
 }
 function ServerIdle($url){
   $info=ReadApi 'ps' $url
-  return $null -ne $info.models -and !@($info.models).Count
+  return $info.models -is [array] -and !$info.models.Count
 }
 function CanRelease($layout,$connections){
   $now=DesktopLayout @($connections|Where-Object State -eq Listen)
   if(!$now -or !$layout.managed -or $now.managed -ne $layout.managed -or $now.desktop -ne $layout.desktop -or $now.address -ne $layout.address){return $false}
   return !($connections|Where-Object {$_.OwningProcess -eq $layout.managed -and $_.State -notin 'Listen','TimeWait','Closed','Bound'})
 }
-function LocalProxyPort {
-  try{
-    $u=[uri]$env:HTTPS_PROXY
-    if($u.Scheme -eq 'http' -and $u.Host -eq '127.0.0.1' -and $u.Port -gt 0 -and $u.Port -ne 11434){return $u.Port}
-  }catch{}
-  return 0
-}
-function DesktopRows($managed=0,$proxy=0){
-  $r=@([WhaleIdleServer]::Sockets($managed,$proxy))
+function DesktopRows($managed=0){
+  $r=@([WhaleIdleServer]::Sockets($managed))
   # Windows represents one dual-stack wildcard as v4 and v6 with the
   # very same owner and creation time. Do not merge independent bindings.
   $v6=@($r|Where-Object {$_.LocalPort -eq 11434 -and $_.State -eq 'Listen' -and $_.LocalAddress -eq '::'})
@@ -540,49 +625,33 @@ function DesktopRows($managed=0,$proxy=0){
     $row
   }
 }
-# No open connections, or exclusively the verified desktop's startup pool.
-# Reject unmatched endpoints, new clients, outbound work and ambiguous states.
-function DesktopPool($layout,$app,$rows,$proxy=0){
-  $listen=@($rows|Where-Object {$_.LocalPort -eq 11434 -and $_.State -eq 'Listen'})
-  if(!(CanRelease $layout $listen)){return}
-  $live=@($rows|Where-Object {$_.State -notin 'Listen','Bound','TimeWait','Closed'})
-  $owned=@($live|Where-Object OwningProcess -eq $layout.managed)
-  if(!$owned.Count){return 'empty'}
-  if(!$app -or $app.HasExited -or !$app.StartTime){return}
-  $born=$app.StartTime.ToUniversalTime()
-  if($born -lt [datetime]::UtcNow.AddSeconds(-100)){return}
-  $inbound=@($owned|Where-Object LocalPort -eq 11434)
-  $outbound=@($owned|Where-Object LocalPort -ne 11434)
-  if(!$inbound.Count -or $inbound.Count -gt 2 -or $outbound.Count -gt 1){return}
-  $keys=@()
-  foreach($conn in $inbound){
-    if($conn.LocalAddress -ne '127.0.0.1' -or $conn.RemoteAddress -ne '127.0.0.1' -or $conn.State -ne 'Established'){return}
-    $peer=@($live|Where-Object {$_.RemotePort -eq 11434 -and $_.LocalPort -eq $conn.RemotePort -and
-      $_.LocalAddress -eq $conn.RemoteAddress -and $_.RemoteAddress -eq $conn.LocalAddress})
-    if($peer.Count -ne 1 -or $peer[0].OwningProcess -ne $app.Id -or $peer[0].State -ne 'Established'){return}
-    foreach($side in $conn,$peer[0]){
-      if($side.CreationTime -isnot [datetime]){return}
-      $age=($side.CreationTime.ToUniversalTime()-$born).TotalSeconds
-      if($age -lt 0 -or $age -gt 8){return}
-    }
-    $keys+="$($conn.RemotePort)@$($conn.CreationTime.Ticks)@$($peer[0].CreationTime.Ticks)"
+# A quiet HTTP request can still be waiting for its first byte. Never
+# infer inactivity from elapsed time, process I/O counters or client identity.
+function InFlight($manager,$rows){
+  foreach($r in $rows){
+    if($r.State -in 'Listen','Closed','TimeWait'){continue}
+    if($r.OwningProcess -eq $manager -or
+       ($r.RemotePort -eq 11434 -and $r.RemoteAddress -in '127.0.0.1','::ffff:127.0.0.1') -or
+       ($r.LocalPort -eq 11434 -and $r.LocalAddress -eq '127.0.0.1')){return $true}
   }
-  # The desktop's first API calls can also open ONE local proxy connection.
-  # It must be simultaneous with both desktop sockets and remain idle.
-  if($outbound.Count){
-    $o=$outbound[0]
-    if(!$proxy -or $inbound.Count -ne 2 -or $o.State -ne 'Established' -or $o.LocalAddress -ne '127.0.0.1' -or
-       $o.RemoteAddress -ne '127.0.0.1' -or $o.RemotePort -ne $proxy -or $o.CreationTime -isnot [datetime]){return}
-    $via=@($rows|Where-Object {$_.LocalAddress -eq '127.0.0.1' -and $_.LocalPort -eq $proxy -and $_.State -eq 'Listen'})
-    if($via.Count -ne 1 -or !$via[0].OwningProcess -or $via[0].CreationTime -isnot [datetime] -or $via[0].CreationTime.ToUniversalTime() -ge $born){return}
-    foreach($c in $inbound){
-      if([math]::Abs(($o.CreationTime-$c.CreationTime).TotalMilliseconds) -gt 750){return}
-    }
-    $keys+="proxy@$($o.LocalPort)@$($o.CreationTime.Ticks)@$($via[0].OwningProcess)"
-  }
-  return (@($keys|Sort-Object) -join ',')
+  return $false
 }
-
+function DesktopPool($layout,$rows){
+  $listen=@($rows|Where-Object {$_.LocalPort -eq 11434 -and $_.State -eq 'Listen'})
+  if(!(CanRelease $layout $listen) -or (InFlight $layout.managed $rows)){return}
+  return 'empty'
+}
+# A process ID may have belonged to a different parent in a previous
+# session. Ignore only records provably older than the current server.
+function HasDesktopChild($server,$children){
+  if(!$server -or !$server.StartTime){return $true}
+  $earliest=$server.StartTime.ToUniversalTime().AddSeconds(-2)
+  foreach($proc in $children){
+    if($proc.ParentProcessId -ne $server.Id -or $proc.CreationDate -isnot [datetime] -or
+       $proc.CreationDate -eq [datetime]::MinValue -or $proc.CreationDate.ToUniversalTime() -ge $earliest){return $true}
+  }
+  return $false
+}
 function ResolveDesktop {
   InitializeStop
   $layout=DesktopLayout @(DesktopRows|Where-Object {$_.LocalPort -eq 11434 -and $_.State -eq 'Listen'})
@@ -596,7 +665,7 @@ function ResolveDesktop {
   }
   if(!(Test-Path -LiteralPath $state -PathType Leaf)){return 'port-conflict'}
   $server=ServerIdentity $layout.managed $exe
-  if(!(SameServerRecord $server (Get-Content -LiteralPath $state -Raw|ConvertFrom-Json))){return 'port-conflict'}
+  if(!(SameServerRecord $server (ReadOllamaRecord $state))){return 'port-conflict'}
   if($desktop.StartTime -gt (Get-Date).AddSeconds(-4)){return 'busy'}
   $stamp=$server.StartTime.ToFileTimeUtc()
   # A different IPv4 loopback address reaches the wildcard, not the
@@ -612,34 +681,22 @@ function ResolveDesktop {
     if($desktop.StartTime -gt (Get-Date).AddSeconds(-90) -and !$desktop.HasExited -and !$server.HasExited){return 'busy'}
     return 'not-ready'
   }
-  # Do not hold the inference mutex during probes or the quiet interval.
-  $proxy=LocalProxyPort
-  $pool=DesktopPool $layout $desktop.OwnerApp @(DesktopRows $server.Id $proxy) $proxy
-  if(!$pool){WriteStatus 'desktop-defer-sockets';return 'busy'}
-  if($pool -ne 'empty'){
-    $idle=[WhaleIdleServer]::Activity($server.Id,$stamp)
-    if(!$idle){return 'busy'}
-    Start-Sleep -Milliseconds 4000
-    if([WhaleIdleServer]::Activity($server.Id,$stamp) -ne $idle){WriteStatus 'desktop-defer-activity';return 'busy'}
-  }
+  if(!(DesktopPool $layout @(DesktopRows $server.Id))){WriteStatus 'desktop-defer-sockets';return 'busy'}
   $gate=New-Object Threading.Mutex($false,'Local\WhaleLifeLocalInference')
   $taken=$false
   try{
     try{$taken=$gate.WaitOne(0)}catch [Threading.AbandonedMutexException]{$taken=$true}
     if(!$taken){return 'busy'}
-    if(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($server.Id) AND Name <> 'conhost.exe'"){return 'busy'}
+    $children=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($server.Id) AND Name <> 'conhost.exe'" -ErrorAction Stop)
+    if(HasDesktopChild $server $children){WriteStatus 'desktop-defer-child';return 'busy'}
     if(!(EnabledNow) -or (UpdateActive) -or [Diagnostics.Process]::GetProcessesByName('OllamaSetup').Length){return 'busy'}
-    if(!(SameServerRecord $server (Get-Content -LiteralPath $state -Raw|ConvertFrom-Json))){return 'port-conflict'}
-    if(!(ServerIdle $alt)){return 'busy'}
-    if($pool -eq 'empty' -and !(ServerIdle $endpoint)){return 'busy'}
+    if(!(SameServerRecord $server (ReadOllamaRecord $state))){return 'port-conflict'}
+    if(!(ServerIdle $alt) -or !(ServerIdle $endpoint)){return 'busy'}
     if($server.HasExited -or $desktop.HasExited -or $desktop.OwnerApp.HasExited -or !(EnabledNow)){return 'busy'}
-    $final=DesktopPool $layout $desktop.OwnerApp @(DesktopRows $server.Id $proxy) $proxy
-    if(!$final -or $pool -cne $final -or !(DesktopOverlap)){WriteStatus 'desktop-defer-changed';return 'busy'}
-    if($pool -ne 'empty' -and [WhaleIdleServer]::Activity($server.Id,$stamp) -ne $idle){WriteStatus 'desktop-defer-late-activity';return 'busy'}
+    if(!(DesktopOverlap) -or !(DesktopPool $layout @(DesktopRows $server.Id))){WriteStatus 'desktop-defer-changed';return 'busy'}
     if(![WhaleIdleServer]::Stop($server.Id,$stamp)){return 'handoff-failed'}
     $gate.ReleaseMutex()
     $taken=$false
-    if($pool -ne 'empty'){WriteStatus 'desktop-idle-pool'}
     WriteStatus 'desktop-handoff'
     for($i=0;$i -lt 8;$i++){
       Start-Sleep -Milliseconds 250
@@ -672,7 +729,7 @@ function ServiceState {
   }else{
     # Scheduled processes can hide the path from a login session. Match both PID and exact creation time.
     if(!(Test-Path -LiteralPath $state)){return 'port-conflict'}
-    $saved=Get-Content -LiteralPath $state -Raw|ConvertFrom-Json
+    $saved=ReadOllamaRecord $state
     if($saved.started -is [datetime]){$saved.started=$saved.started.ToUniversalTime().ToString('o')}
     if($owner.Id -ne $saved.pid -or !$owner.StartTime -or $owner.StartTime.ToUniversalTime().ToString('o') -ne $saved.started){return 'port-conflict'}
   }
@@ -690,9 +747,11 @@ function ServiceState {
 # leaves Ollama's normal discovery in charge.
 function KnownBackend {
   if($env:OLLAMA_LLM_LIBRARY -or $env:CUDA_VISIBLE_DEVICES -or $env:OLLAMA_VULKAN -or
-     $env:GGML_VK_VISIBLE_DEVICES -or $env:ROCR_VISIBLE_DEVICES -or $env:HIP_VISIBLE_DEVICES){return}
+     $env:GGML_VK_VISIBLE_DEVICES -or $env:ROCR_VISIBLE_DEVICES -or $env:HIP_VISIBLE_DEVICES -or
+     $env:OLLAMA_IGPU_ENABLE -or $env:GPU_DEVICE_ORDINAL){return}
   try{
     $log=Join-Path $env:LOCALAPPDATA 'Ollama\server.log'
+    if(Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\WhaleLife-OllamaLaunch\use-default.txt')){return}
     $lines=@(Get-Content -LiteralPath $log -TotalCount 80 -ErrorAction Stop)
     $gpu=@($lines -match 'msg="inference compute"')
     if($gpu.Count -ne 1 -or $gpu[0] -notmatch '^time=(\S+) .*library=CUDA .*libdirs=ollama,cuda_v12( |$)'){return}
@@ -700,7 +759,8 @@ function KnownBackend {
     if($seen -gt [datetime]::UtcNow -or $seen -lt [datetime]::UtcNow.AddDays(-3)){return}
     $dll=Join-Path (Split-Path $exe) 'lib\ollama\cuda_v12\ggml-cuda.dll'
     $driver=Join-Path $env:SystemRoot 'System32\nvcuda.dll'
-    foreach($path in $exe,$dll,$driver){
+    $desktopExe=Join-Path (Split-Path $exe) 'ollama app.exe'
+    foreach($path in $exe,$desktopExe,$dll,$driver){
       $item=Get-Item -LiteralPath $path -ErrorAction Stop
       if(!$item.Length -or $item.LastWriteTimeUtc -gt $seen -or $item.CreationTimeUtc -gt $seen){return}
     }
@@ -728,7 +788,8 @@ function CheckService($standard=$false){
   $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
   $recent=@()
   if(Test-Path -LiteralPath $state){
-    $record=Get-Content -LiteralPath $state -Raw|ConvertFrom-Json
+    $record=ReadOllamaRecord $state
+    if(!$record){return "state-unavailable"}
     $recent=@($record.attempts | Where-Object {$_ -gt $now-3600 -and $_ -le $now})
   }
   if($recent.Count -ge 6){return 'throttled'}
@@ -737,7 +798,7 @@ function CheckService($standard=$false){
   if($status -ne 'down'){return $status}
   if(UpdateActive){return 'busy'}
   $record=@{attempts=@($recent)+@($now)}
-  $record|ConvertTo-Json -Compress|Set-Content -LiteralPath $state -Encoding ASCII
+  SaveOllamaRecord $record
   $oldHost=$env:OLLAMA_HOST
   $oldCloud=$env:OLLAMA_NO_CLOUD
   $oldContext=$env:OLLAMA_CONTEXT_LENGTH
@@ -756,9 +817,13 @@ function CheckService($standard=$false){
     if($fast){$env:OLLAMA_LLM_LIBRARY=$oldLibrary}
   }
   if($fast){WriteStatus ("managed-backend-"+$fast)}
+  if($child.HasExited){
+    if($fast -and (ServiceState) -eq 'down'){return CheckService $true}
+    return 'startup-exited'
+  }
   $record.pid=$child.Id
   $record.started=$child.StartTime.ToUniversalTime().ToString('o')
-  $record|ConvertTo-Json -Compress|Set-Content -LiteralPath $state -Encoding ASCII
+  SaveOllamaRecord $record
   for($i=0;$i -lt 12;$i++){
     Start-Sleep 1
     $status=ServiceState
@@ -777,7 +842,10 @@ $held=$false
 try{
   try{$held=$lock.WaitOne(0)}catch [Threading.AbandonedMutexException]{$held=$true}
   if(!$held){return 'busy'}
-  try{$result=CheckService}catch{$result='error-'+$_.Exception.GetType().Name+'-line-'+$_.InvocationInfo.ScriptLineNumber}
+  try{
+    if(EnabledNow){RepairOllamaRecord}
+    $result=CheckService
+  }catch{$result='error-'+$_.Exception.GetType().Name+'-line-'+$_.InvocationInfo.ScriptLineNumber}
   if($result -ne 'off'){
     WriteStatus $result
   }
