@@ -1,5 +1,9 @@
 # WhaleLife 启停与状态监控
 
+## 2026.12.26.4 云端识图与本地接管
+
+更新了 [八模块合集](https://github.com/Tianming-Lei/whalelife-monitor/raw/zip/dist-whalelife-suite.zip) 的视听理解、图库和 QQ 辅助识图。可在硅基流动 Qwen3.5-4B 遇到临时错误时由本机 Ollama 接手一次。配置方法见合集 README。单独的守护脚本与安装清单保持原版。
+
 ## 2026.12.26.3 识图与媒体维护
 
 zip 分支的 dist-whalelife-suite.zip 更新了 QQ、图库和 B 站的设置与查看能力。独立守护逻辑和版本保持不变。
